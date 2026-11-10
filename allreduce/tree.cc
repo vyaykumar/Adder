@@ -9,9 +9,9 @@ TreeAllReduce::TreeAllReduce(const TreeTopology& topo)
     : topo_(topo) {}
 
 std::expected<void, std::string> TreeAllReduce::setup(
-    VerbsQp* qp_parent,
-    VerbsQp* qp_left_child,
-    VerbsQp* qp_right_child,
+    verbs::PeerLink* qp_parent,
+    verbs::PeerLink* qp_left_child,
+    verbs::PeerLink* qp_right_child,
     shared::FreeListMemoryPool* memory_pool,
     verbs::CompletionQueue* shared_cq,
     verbs::MemoryRegion* tensor_mr,

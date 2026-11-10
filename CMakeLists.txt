@@ -114,7 +114,6 @@ target_link_libraries(pingpong PRIVATE adder_shared)
 # D2: Ring All-Reduce Core & Benchmark Driver
 # -----------------------------------------------------------------------------
 add_library(adder_allreduce_lib STATIC
-    allreduce/verbs_qp.cc
     allreduce/ring.cc
     allreduce/tree.cc
 )

@@ -9,15 +9,15 @@ RingAllReduce::RingAllReduce(const RingNodeConfig& config)
     : config_(config) {}
 
 std::expected<void, std::string> RingAllReduce::setup_mesh(
-    VerbsQp* qp_send_next,
-    VerbsQp* qp_recv_prev,
+    verbs::PeerLink* qp_send_next,
+    verbs::PeerLink* qp_recv_prev,
     shared::FreeListMemoryPool* memory_pool,
     verbs::CompletionQueue* shared_cq,
     verbs::MemoryRegion* tensor_mr,
     verbs::MemoryRegion* staging_mr
 ) {
     if (!qp_send_next || !qp_recv_prev) {
-        return std::unexpected("Null QP pointer passed to setup_mesh");
+        return std::unexpected("Null PeerLink pointer passed to setup_mesh");
     }
     qp_next_ = qp_send_next;
     qp_prev_ = qp_recv_prev;

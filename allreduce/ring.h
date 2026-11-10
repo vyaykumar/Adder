@@ -6,7 +6,6 @@
 #include <span>
 #include <expected>
 #include <string>
-#include <allreduce/verbs_qp.h>
 #include <shared/verbs.h>
 #include <shared/free_list_pool.h>
 #include <shared/ring_buffer.h>
@@ -28,7 +27,7 @@ public:
 
     // =========================================================================
     // Mesh & Pre-Registered Memory Binding
-    // Goal: Bind downstream (qp_send_next) and upstream (qp_recv_prev) QPs
+    // Goal: Bind downstream (qp_send_next) and upstream (qp_recv_prev) PeerLinks
     // along with the shared CompletionQueue and pre-registered MemoryRegions
     // (tensor_mr for local chunks, staging_mr for incoming chunk scratchpad).
     // =========================================================================
@@ -37,10 +36,10 @@ public:
     // A: Calling ibv_reg_mr on every execute() call pins pages in the kernel (~20-50 us).
     //    Pre-registering once at setup keeps execute() strictly zero-allocation and kernel-bypass!
     //
-    // Initializes peer connection QPs (next node in ring: (rank + 1) % N, prev node: (rank + N - 1) % N)
+    // Initializes peer connection links (next node in ring: (rank + 1) % N, prev node: (rank + N - 1) % N)
     [[nodiscard]] std::expected<void, std::string> setup_mesh(
-        VerbsQp* qp_send_next,
-        VerbsQp* qp_recv_prev,
+        verbs::PeerLink* qp_send_next,
+        verbs::PeerLink* qp_recv_prev,
         shared::FreeListMemoryPool* memory_pool = nullptr,
         verbs::CompletionQueue* shared_cq = nullptr,
         verbs::MemoryRegion* tensor_mr = nullptr,
@@ -61,8 +60,8 @@ public:
 
 private:
     RingNodeConfig config_;
-    VerbsQp* qp_next_{nullptr};
-    VerbsQp* qp_prev_{nullptr};
+    verbs::PeerLink* qp_next_{nullptr};
+    verbs::PeerLink* qp_prev_{nullptr};
     shared::FreeListMemoryPool* pool_{nullptr};
     verbs::CompletionQueue* cq_{nullptr};
     verbs::MemoryRegion* tensor_mr_{nullptr};

@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <expected>
 #include <string>
-#include <allreduce/verbs_qp.h>
 #include <shared/verbs.h>
 #include <shared/free_list_pool.h>
 
@@ -44,13 +43,13 @@ public:
 
     // =========================================================================
     // Binary Tree Link & Pre-Registered Memory Binding
-    // Goal: Bind parent, left-child, and right-child QPs (nullable for root/leaves)
+    // Goal: Bind parent, left-child, and right-child PeerLinks (nullable for root/leaves)
     // along with the shared CompletionQueue and pre-registered MemoryRegions.
     // =========================================================================
     [[nodiscard]] std::expected<void, std::string> setup(
-        VerbsQp* qp_parent,
-        VerbsQp* qp_left_child,
-        VerbsQp* qp_right_child,
+        verbs::PeerLink* qp_parent,
+        verbs::PeerLink* qp_left_child,
+        verbs::PeerLink* qp_right_child,
         shared::FreeListMemoryPool* memory_pool = nullptr,
         verbs::CompletionQueue* shared_cq = nullptr,
         verbs::MemoryRegion* tensor_mr = nullptr,
@@ -68,9 +67,9 @@ public:
 
 private:
     TreeTopology topo_;
-    VerbsQp* qp_parent_{nullptr};
-    VerbsQp* qp_left_{nullptr};
-    VerbsQp* qp_right_{nullptr};
+    verbs::PeerLink* qp_parent_{nullptr};
+    verbs::PeerLink* qp_left_{nullptr};
+    verbs::PeerLink* qp_right_{nullptr};
     shared::FreeListMemoryPool* pool_{nullptr};
     verbs::CompletionQueue* cq_{nullptr};
     verbs::MemoryRegion* tensor_mr_{nullptr};

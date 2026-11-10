@@ -11,6 +11,7 @@
 #include <shared/verbs/completion_queue.h>
 #include <shared/verbs/queue_pair.h>
 #include <shared/verbs/state_transitions.h>
+#include <shared/verbs/peer_link.h>
 
 namespace adder::verbs {
     // Top-level convenience aliases

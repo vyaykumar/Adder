@@ -7,7 +7,6 @@
 #include <fstream>
 #include <chrono>
 
-#include <allreduce/verbs_qp.h>
 #include <allreduce/ring.h>
 #include <allreduce/tree.h>
 #include <shared/verbs.h>
@@ -166,25 +165,24 @@ int main(int argc, char* argv[]) {
 
     // =========================================================================
     // Step 5: Topology Queue Pair Instantiation (Ring or Tree)
-    // Goal: Instantiate VerbsQp links attached to the shared Context, PD, and CQ:
+    // Goal: Instantiate PeerLink connections attached to the shared Context, PD, and CQ:
     //   - Ring: qp_next (to (rank + 1) % N) and qp_prev (from (rank + N - 1) % N).
     //   - Tree: qp_parent, qp_left, qp_right per TreeTopology::compute().
     // =========================================================================
-    // TODO: Step 5 (VerbsQp::init on shared Context/PD/CQ)
+    // TODO: Step 5 (verbs::PeerLink::create on shared Context/PD/CQ)
 
     // =========================================================================
     // Step 6: Out-of-Band Parameter Exchange (TCP Ring or MPI_Allgather)
-    // Goal: Exchange QpConnectionParams (QPN, LID, PSN, GID, vaddr, rkey) between
+    // Goal: Exchange RemoteEndpoint (QPN, LID, PSN, GID, vaddr, rkey) between
     // connected neighbors in the Ring or Binary Tree.
     // =========================================================================
-    // TODO: Step 6 (Exchange local and remote QpConnectionParams)
+    // TODO: Step 6 (Exchange local and remote RemoteEndpoint parameters)
 
     // =========================================================================
     // Step 7: Queue Pair State Machine Progression (RESET -> INIT -> RTR -> RTS)
-    // Goal: Transition all active peer QPs to RTS via VerbsQp::connect_rc(...)
-    // (or .transition_to_init -> .transition_to_rtr -> .transition_to_rts).
+    // Goal: Transition all active peer QPs to RTS via PeerLink::connect_rc(...)
     // =========================================================================
-    // TODO: Step 7 (Arm all peer QPs to RTS and call RingAllReduce::setup_mesh / TreeAllReduce::setup)
+    // TODO: Step 7 (Arm all peer links to RTS and call RingAllReduce::setup_mesh / TreeAllReduce::setup)
 
     std::cout << "// TODO: Initialize RingAllReduce / TreeAllReduce and QP mesh\n";
     std::cout << "// TODO: Run " << cfg.warmup << " warmup rounds and " << cfg.iterations << " timed rounds\n";
