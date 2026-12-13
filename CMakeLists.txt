@@ -103,6 +103,21 @@ target_link_libraries(adder_shared INTERFACE
 )
 
 # -----------------------------------------------------------------------------
+# Header Standalone Compile Check (shared/verbs/*.h)
+# -----------------------------------------------------------------------------
+file(GLOB VERBS_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shared/verbs/*.h")
+set(HDR_CHECK_DIR "${CMAKE_CURRENT_BINARY_DIR}/hdr_check")
+set(HDR_CHECK_SRCS "")
+foreach(h ${VERBS_HEADERS})
+    get_filename_component(n ${h} NAME_WE)
+    set(src "${HDR_CHECK_DIR}/${n}.cc")
+    file(GENERATE OUTPUT ${src} CONTENT "#include <shared/verbs/${n}.h>\nstatic_assert(true);\n")
+    list(APPEND HDR_CHECK_SRCS ${src})
+endforeach()
+add_library(verbs_header_check OBJECT ${HDR_CHECK_SRCS})
+target_link_libraries(verbs_header_check PRIVATE adder_shared)
+
+# -----------------------------------------------------------------------------
 # D1: RDMA Ping-Pong Latency Tool
 # -----------------------------------------------------------------------------
 add_executable(pingpong
