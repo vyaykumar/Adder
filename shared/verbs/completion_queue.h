@@ -42,7 +42,7 @@ public:
                 )
             );
         }
-        return CompletionQueue(cq, cqe_depth);
+        return CompletionQueue(cq, cq->cqe);
     }
 
     [[nodiscard]] static std::expected<CompletionQueue, std::string> create(
@@ -86,8 +86,8 @@ public:
         return ibv_poll_cq(cq_, num_entries, wc_array);
     }
 
-    [[nodiscard]] inline bool poll_one(struct ibv_wc& wc) noexcept {
-        return ibv_poll_cq(cq_, 1, &wc) == 1;
+    [[nodiscard]] inline int poll_one(struct ibv_wc& wc) noexcept {
+        return ibv_poll_cq(cq_, 1, &wc);
     }
 
     [[nodiscard]] inline int poll_batch(std::span<struct ibv_wc> batch) noexcept {

@@ -12,9 +12,11 @@
 #include <shared/verbs/queue_pair.h>
 #include <shared/verbs/state_transitions.h>
 #include <shared/verbs/peer_link.h>
+#include <shared/verbs/address_handle.h>
 
 namespace adder::verbs {
     // Top-level convenience aliases
+    using qp_state::generate_psn;
     using qp_state::transition_rc_to_init;
     using qp_state::transition_rc_to_rtr;
     using qp_state::transition_rc_to_rts;

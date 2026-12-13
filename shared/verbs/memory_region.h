@@ -23,7 +23,7 @@ public:
         struct ibv_pd* pd,
         void* addr,
         size_t length,
-        int access_flags = IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE | IBV_ACCESS_REMOTE_READ
+        int access_flags = IBV_ACCESS_LOCAL_WRITE
     ) {
         if (!pd or !addr or length == 0)
             return std::unexpected("[MemoryRegion::register_buffer] Null PD, null buffer address, or zero length provided");
@@ -31,13 +31,13 @@ public:
         struct ibv_mr *mr = ibv_reg_mr(pd, addr, length, access_flags);
         if (mr == nullptr) {
             int err = errno;
-            std::string hint = (err == ENOMEM) ? " (exceeded locked memory limit; check 'ulimit-l')" : "";
+            std::string hint = (err == ENOMEM) ? " (exceeded locked memory limit; check 'ulimit -l')" : "";
             return std::unexpected(
                 std::format( "[MemoryRegion::register_buffer] Failed to register buffer ({} bytes at {}): {} ({}){}",
                     length,
                     addr,
-                    std::generic_category().message(errno),
-                    errno,
+                    std::generic_category().message(err),
+                    err,
                     hint
                 )
             );
@@ -49,7 +49,7 @@ public:
         const ProtectionDomain& pd,
         void* addr,
         size_t length,
-        int access_flags = IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE | IBV_ACCESS_REMOTE_READ
+        int access_flags = IBV_ACCESS_LOCAL_WRITE
     ) {
         return register_buffer(pd.get(), addr, length, access_flags);
     }
@@ -92,9 +92,19 @@ public:
     }
 
     template <typename T>
-    [[nodiscard]] std::span<T> as_span() const noexcept {
+    [[nodiscard]] std::span<T> as_span() noexcept {
         if (!mr_ or !mr_->addr) return {};
         return std::span<T>(static_cast<T*>(mr_->addr), mr_->length/sizeof(T));
+    }
+
+
+    template <typename T>
+    [[nodiscard]] std::span<T> as_span() const noexcept {
+        if (!mr_ or !mr_->addr) return {};
+        if (reinterpret_cast<uintptr_t>(mr_->addr) % alignof(T) != 0) return {};
+        if (mr_->length % sizeof(T) != 0) return 0;
+
+        return std::span<const T>(static_cast<T*>(mr_->addr), mr_->length/sizeof(T));
     }
 
     [[nodiscard]] struct ibv_mr* get() const noexcept { return mr_; }
