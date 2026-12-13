@@ -37,14 +37,26 @@ int main(int argc, char* argv[]) {
 
     printf("[libbpf] Loading eBPF program %s onto interface %s (idx=%u)...\n", bpf_obj, ifname, ifindex);
 
-    // TODO: Step 1: Open and load BPF object using libbpf
-    // struct bpf_object *obj = bpf_object__open_file(bpf_obj, nullptr);
-    // bpf_object__load(obj);
+    // =========================================================================
+    // Step 1 & 2: libbpf Object Loading & XDP Interface Attachment
+    // Goal: Parse the compiled ELF object (`xdp_agg.bpf.o`), verify and load
+    // its maps and XDP program into the kernel via `libbpf`, and attach the
+    // `xdp_aggregate_prog` entry point to `ifindex`.
+    // =========================================================================
     //
-    // TODO: Step 2: Attach XDP program to interface
-    // struct bpf_program *prog = bpf_object__find_program_by_name(obj, "xdp_aggregate_prog");
-    // int prog_fd = bpf_program__fd(prog);
-    // bpf_xdp_attach(ifindex, prog_fd, XDP_FLAGS_SKB_MODE, nullptr);
+    // Q: When should you use `XDP_FLAGS_DRV_MODE` vs. `XDP_FLAGS_SKB_MODE`?
+    // A: `XDP_FLAGS_DRV_MODE` (Native XDP) runs inside the NIC driver's NAPI Rx
+    //    poll loop *before* `sk_buff` allocation for maximum throughput, whereas
+    //    `XDP_FLAGS_SKB_MODE` (Generic XDP) is a kernel fallback that works on
+    //    virtual interfaces (`lo`, `veth`, `rxe`) whose drivers lack native XDP rings.
+    //
+    // TODO [D4.4.1]: Open and load the eBPF ELF object via libbpf:
+    //   1. Open `bpf_obj` into a `struct bpf_object*` and check for libbpf errors.
+    //   2. Load the object into the kernel (triggering the in-kernel BPF verifier).
+    //
+    // TODO [D4.4.2]: Locate section/program `"xdp_aggregate_prog"`, extract its
+    //   file descriptor, and attach it to `ifindex` (trying native driver mode or
+    //   generic SKB mode for loopback/veth testing).
     printf("// TODO: agg_control - bpf_object__open_file, bpf_object__load, bpf_xdp_attach\n");
 
     printf("[libbpf] Aggregator active. Press Ctrl+C to detach and exit...\n");
@@ -52,9 +64,13 @@ int main(int argc, char* argv[]) {
         sleep(1);
     }
 
-    // TODO: Step 3: Detach XDP program on shutdown
-    // bpf_xdp_detach(ifindex, XDP_FLAGS_SKB_MODE, nullptr);
-    // bpf_object__close(obj);
+    // =========================================================================
+    // Step 3: Graceful XDP Detachment & Resource Teardown
+    // Goal: Detach the XDP program from `ifindex` and close the libbpf object
+    // handle so the interface does not retain an orphaned XDP hook after exit.
+    // =========================================================================
+    // TODO [D4.4.3]: Detach XDP from `ifindex` with matching XDP flags and close
+    //   the `bpf_object` handle.
     printf("[libbpf] Detached and cleaned up.\n");
 
     return 0;

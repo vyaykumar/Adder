@@ -94,13 +94,33 @@ int main(int argc, char* argv[]) {
 
     std::cout << "// TODO: Run all-reduce loop with injection and epoch-based rescheduling\n";
 
+    // =========================================================================
+    // Epoch-Synchronized Straggler Mitigation Loop
+    // Goal: Execute collective chunk reductions according to the currently
+    // active epoch schedule, monitor per-rank round latencies on Coordinator
+    // Rank 0, and broadcast work-conserving schedule updates over TCP for
+    // activation at round boundary R >= current_round + 2.
+    // =========================================================================
+    //
+    // Q: Why doesn't changing chunks_per_node from [4, 4, 4, 4] to [5, 5, 2, 4]
+    //    speed up a naive N-segment lockstep Ring where every rank relays every hop?
+    // A: In a strict unidirectional N-hop ring, every step waits for the slowest link.
+    //    To realize a tail-latency reduction when Rank 2's allocation drops from 4 to 2,
+    //    `chunks_per_node[r]` must govern how many of the `total_chunks` (16) fine-grained
+    //    chunks Rank r acts as the Reduction Owner / accumulator root for (or how many
+    //    pipelined micro-batches route through Rank r vs. fast-node bypass links).
+    //    (See docs/analyses/red_team_audit.md Section 2 for full topology analysis.)
     for (size_t round = 0; round < cfg.iterations; ++round) {
         uint64_t t0 = adder::shared::NanosecondClock::now_ns();
 
         // Inject delay on target rank
         injector.maybe_inject(cfg.rank, round);
 
-        // TODO: Execute chunk reduction per active schedule
+        // TODO [D3.3.1]: At the round boundary (before executing chunk reductions),
+        //   check if a pending candidate schedule has arrived from Rank 0 and whether
+        //   `scheduler.should_switch_epoch(round, candidate)` is true; if so, call
+        //   `scheduler.apply_schedule(candidate)`.
+        // TODO [D3.3.2]: Execute chunk reduction per `scheduler.active_schedule().chunks_per_node`
         uint64_t t1 = adder::shared::NanosecondClock::now_ns();
         uint64_t round_latency_ns = t1 - t0;
         hist.record(round_latency_ns);
@@ -110,7 +130,10 @@ int main(int argc, char* argv[]) {
             detector.record_completion(cfg.straggler_rank, round_latency_ns);
             if (cfg.enable_mitigation && detector.check_and_update_stragglers()) {
                 auto new_sched = scheduler.rebalance(detector, round, scheduler.active_schedule().epoch);
-                // TODO: Broadcast new_sched over TCP side-channel with epoch and start_round
+                // TODO [D3.3.3]: Broadcast `new_sched` (epoch = E+1, start_round = round+2,
+                //   chunks_per_node) over non-blocking TCP control channel to all worker
+                //   ranks, and guard against re-triggering rebalance() on consecutive rounds
+                //   before `new_sched.start_round` has taken effect!
                 scheduler.apply_schedule(new_sched);
             }
         }

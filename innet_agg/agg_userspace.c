@@ -65,17 +65,34 @@ int main(int argc, char* argv[]) {
         struct agg_hdr* hdr = (struct agg_hdr*)buffer;
         int32_t* payload = (int32_t*)(buffer + sizeof(struct agg_hdr));
 
-        // TODO: Step 1: Accumulate payload values with overflow tracking using C23 ckd_add
-        // for (uint32_t i = 0; i < hdr->count && i < MAX_ELEMENTS; ++i) {
-        //     int32_t result = 0;
-        //     if (ckd_add(&result, accum.values[i], payload[i])) {
-        //         accum.overflow_count++;
-        //     }
-        //     accum.values[i] = result;
-        // }
+        // =====================================================================
+        // Userspace C23 Fixed-Point Gradient Aggregation & Overflow Auditing
+        // Goal: Accumulate incoming int32 fixed-point gradients into `accum`
+        // using C23 checked integer arithmetic (<stdckdint.h>) and broadcast
+        // the reduced tensor chunk once `accum.arrivals == hdr->world_size`.
+        // =====================================================================
         //
-        // TODO: Step 2: Check if chunk arrival count == hdr->world_size:
-        // When complete, send reduced chunk back to nodes or broadcast.
+        // Q: Why use C23 `ckd_add` from `<stdckdint.h>` instead of standard
+        //    signed `accum.values[i] += payload[i]`?
+        // A: In C, signed 32-bit integer overflow (`int32_t`) is Undefined Behavior
+        //    (the compiler may assume it never occurs and optimize away post-hoc
+        //    wrap checks). C23 `ckd_add(&result, a, b)` performs defined two's-complement
+        //    addition and returns `true` iff signed overflow occurred, letting us
+        //    increment `accum.overflow_count` (and optionally saturate to INT32_MIN/MAX).
+        //
+        // Q: What state must be reset when `accum.arrivals == hdr->world_size`?
+        // A: After transmitting the reduced chunk back to the workers, both
+        //    `accum.arrivals` AND `accum.values[0..MAX_ELEMENTS-1]` must be zeroed
+        //    so the next round's gradients do not accumulate on top of prior rounds!
+        //
+        // TODO [D4.2.1]: Validate packet payload length (`n >= sizeof(struct agg_hdr) + count * sizeof(int32_t)`)
+        //   and iterate over `0 .. min(hdr->count, MAX_ELEMENTS) - 1`, accumulating
+        //   `payload[i]` into `accum.values[i]` via `ckd_add` while tracking overflows
+        //   in `accum.overflow_count`.
+        //
+        // TODO [D4.2.2]: Increment `accum.arrivals`. When `accum.arrivals == hdr->world_size`,
+        //   reply/broadcast the completed reduced chunk and reset `accum.values` and
+        //   `accum.arrivals` for the next reduction wave.
         (void)hdr;
         (void)payload;
         (void)accum;

@@ -13,6 +13,15 @@ void StragglerInjector::maybe_inject(uint32_t current_rank, [[maybe_unused]] uin
         return;
     }
 
+    // =========================================================================
+    // Synthetic Straggler Fault Injection (Sub-Microsecond Spin vs. OS Yield)
+    // =========================================================================
+    // Q: Why provide both SoftwareDelay (busy-spin with ADDER_CPU_PAUSE) and
+    //    CpuThrottling (std::this_thread::sleep_for)?
+    // A: SoftwareDelay models deterministic hardware/PCIe/thermal clock-stretching
+    //    with sub-microsecond precision (no OS scheduler context switch), whereas
+    //    CpuThrottling forces a kernel scheduler yield (`sched_switch`), adding
+    //    OS timer slack (~50-100 us) to model noisy-neighbor vCPU preemption.
     if (type_ == InjectionType::SoftwareDelay) {
         uint64_t start = shared::NanosecondClock::now_ns();
         while ((shared::NanosecondClock::now_ns() - start) < delay_ns_) {

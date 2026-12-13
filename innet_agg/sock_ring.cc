@@ -19,7 +19,24 @@ public:
     void execute_reduction(int32_t* data, size_t count) {
         // Standard socket-based Scatter-Reduce + All-Gather
         // Provides the exact non-RDMA baseline required to isolate the benefits of in-network aggregation.
-        // TODO: Implement TCP socket ring transfer across world_size nodes
+        // =====================================================================
+        // Kernel-Socket Ring All-Reduce Baseline
+        // Goal: Execute a 2*(N-1)-step TCP/UDP socket Ring All-Reduce over the
+        // Linux kernel network stack so D4 benchmarks compare In-Network XDP
+        // Aggregation against an apples-to-apples kernel-stack baseline.
+        // =====================================================================
+        //
+        // Q: Why compare D4 In-Network Aggregation against SocketRingBaseline
+        //    instead of D2's RDMA RingAllReduce?
+        // A: D4 operates over Ethernet/IP/UDP packets processed by the kernel XDP
+        //    hook (`xdp_agg.bpf.c`) or userspace UDP sockets (`agg_userspace.c`).
+        //    Comparing against a kernel-socket Ring isolates the algorithmic traffic
+        //    collapse (from 2*(N-1)/N * S bytes/node down to S bytes/node) from
+        //    PCIe RDMA kernel-bypass hardware acceleration.
+        //
+        // TODO [D4.3.1]: Implement the N-1 Scatter-Reduce steps and N-1 All-Gather
+        //   steps over loopback/LAN sockets using deterministic port offsets
+        //   (`base_port_ + rank_`) to avoid single-host port collisions.
         (void)data;
         (void)count;
     }

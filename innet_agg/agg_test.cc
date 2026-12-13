@@ -36,9 +36,31 @@ int main(int argc, char* argv[]) {
               << "  - In-Network Agg Volume:    " << innet_bytes << " bytes/node\n"
               << "  - Network Volume Reduction: " << (1.0 - (innet_bytes / ring_bytes)) * 100.0 << "%\n";
 
-    // TODO: Step 1: Send fixed-point gradients over UDP to aggregator
-    // TODO: Step 2: Compare latency against SocketRingBaseline
-    // TODO: Step 3: Compute quantization error against double/float sum
+    // =========================================================================
+    // Fixed-Point Quantization, In-Network UDP Dispatch & Baseline Comparison
+    // Goal: Quantize FP32 gradients into Q15.16 fixed-point `int32_t` payloads,
+    // transmit `world_size` worker shards to the XDP/userspace aggregator on
+    // UDP port 9999, measure P50/P99 latency vs. `SocketRingBaseline`, and
+    // verify bounded dequantization error against an FP64 reference sum.
+    // =========================================================================
+    //
+    // Q: Why must we quantize `float` gradients to fixed-point `int32_t` (`__s32`)
+    //    before sending them to `xdp_agg.bpf.c`?
+    // A: The Linux kernel eBPF ISA forbids hardware floating-point instructions
+    //    (no SSE/AVX/FPU state saving on the XDP fast path). Fixed-point scaling
+    //    (e.g., `q_i = llround(g_i * 65536.0f)`) converts addition into exact two's-
+    //    complement integer addition (`__s32`), which is associative, commutative,
+    //    and supported natively by eBPF atomic ALU instructions!
+    //
+    // TODO [D4.5.1]: Quantize synthetic `float` gradients to fixed-point `int32_t`,
+    //   populate `agg_hdr` (`chunk_id`, `seq_num`, `node_id`, `world_size`, `count`),
+    //   and transmit `world_size` UDP packets to the aggregator (`AGG_PORT = 9999`).
+    //
+    // TODO [D4.5.2]: Measure end-to-end aggregation latency in `LatencyHistogram`
+    //   and compare against `adder::innet_agg::SocketRingBaseline`.
+    //
+    // TODO [D4.5.3]: Dequantize the returned `int32_t` sum back to `float` and
+    //   compute max absolute and relative L2 quantization error vs. FP64 ground truth.
 
     auto prov = adder::shared::ProvenanceMetadata::capture("innet_agg");
     std::ofstream csv(output_csv, std::ios::app);

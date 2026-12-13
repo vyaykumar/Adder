@@ -77,20 +77,42 @@ int xdp_aggregate_prog(struct xdp_md *ctx) {
         return XDP_PASS;
     }
 
-    // TODO: Step 1: Parse chunk_id and look up arrival counter in chunk_counter_map.
+    // =========================================================================
+    // In-Network eBPF XDP Fixed-Point Gradient Aggregation
+    // Goal: Intercept UDP gradient packets at the NIC driver ring before SKB
+    // allocation, accumulate fixed-point int32 gradients in BPF_MAP_TYPE_ARRAY,
+    // and emit the fully reduced chunk once all `world_size` arrivals complete.
+    // =========================================================================
     //
-    // TODO: Step 2: Unroll bounded accumulation loop into grad_accum_map:
-    // #pragma unroll
-    // for (int i = 0; i < MAX_GRADIENT_ELEMENTS; ++i) {
-    //     __u32 key = i;
-    //     __s32 *accum = bpf_map_lookup_elem(&grad_accum_map, &key);
-    //     if (accum) {
-    //         *accum += payload[i];
-    //     }
-    // }
+    // Q: Why does the eBPF verifier reject dynamic loops like `for (i = 0; i < hdr->count; ++i)`
+    //    unless bounded by a compile-time constant (`MAX_GRADIENT_ELEMENTS`)?
+    // A: The kernel eBPF verifier must prove termination within the instruction limit
+    //    (and prove all packet pointer offsets `payload + i` remain `<= data_end`).
+    //    Iterating over `0 .. MAX_GRADIENT_ELEMENTS - 1` with `#pragma unroll` (and
+    //    guarding `i < hdr->count` inside) satisfies static range analysis because line 76
+    //    already proved `(void *)(payload + MAX_GRADIENT_ELEMENTS) <= data_end`.
     //
-    // TODO: Step 3: Increment arrival counter. If counter == hdr->world_size:
-    // Chunk is complete! Copy fully reduced values back into payload and forward/redirect.
+    // Q: What happens if you modify `payload[i]` in place and bounce/pass the packet
+    //    (`XDP_TX` or `XDP_PASS`) without updating `udp->check`?
+    // A: Silent L4 Checksum Drop! Because `payload[i]` now holds the summed gradients
+    //    instead of the sender's raw shard, the original `udp->check` is invalid and
+    //    the Linux kernel's `udp4_lib_rcv()` will silently drop the packet!
+    //    For IPv4 UDP (RFC 768), setting `udp->check = 0` disables L4 checksum
+    //    verification in zero cycles. (See docs/analyses/red_team_audit.md Section 5.)
+    //
+    // TODO [D4.1.1]: Look up `chunk_id` in `chunk_counter_map` (ensuring `chunk_id < 16`).
+    //
+    // TODO [D4.1.2]: Execute a bounded `#pragma unroll` loop over `0 .. MAX_GRADIENT_ELEMENTS - 1`
+    //   to look up each element in `grad_accum_map` and atomically accumulate `payload[i]`
+    //   (e.g., via `__sync_fetch_and_add` so multi-queue XDP Rx cores do not race).
+    //
+    // TODO [D4.1.3]: Increment the chunk's arrival counter in `chunk_counter_map`:
+    //   - If `arrivals < hdr->world_size`: return `XDP_DROP` (or `XDP_PASS` if mirroring
+    //     to userspace) since the intermediate shard has been absorbed in-network.
+    //   - If `arrivals == hdr->world_size`: copy the reduced values from `grad_accum_map`
+    //     back into `payload[i]`, zero out `grad_accum_map` and the arrival counter for
+    //     the next round, set `udp->check = 0`, and forward/bounce (`XDP_PASS` or `XDP_TX`
+    //     after swapping L2 MAC, L3 IPv4, and L4 UDP port headers).
 
     return XDP_PASS;
 }
