@@ -6,6 +6,10 @@
 #include <string>
 #include <string_view>
 #include <infiniband/verbs.h>
+#include <cerrno>
+#include <format>
+#include <sys/random.h>
+#include <system_error>
 
 #include <shared/verbs/context.h>
 #include <shared/verbs/protection_domain.h>
@@ -22,7 +26,7 @@ namespace adder::verbs {
 /// and fast-path inline work request submission.
 class PeerLink {
 public:
-    PeerLink() = default;
+    PeerLink() = delete;
     ~PeerLink() = default;
 
     // Move-only semantics (QueuePair is move-only)
@@ -43,26 +47,57 @@ public:
     //    multiple peers over different QPs while operating on a single registered
     //    tensor MemoryRegion. MemoryRegions are strictly bound to a single ProtectionDomain.
     //    Therefore, all PeerLinks on a rank MUST share that same ProtectionDomain.
-    //
-    // TODO [D2.1.1]: Implement create()
-    //   1. Query port attributes via ctx.query_port(ib_port) to capture port->lid.
-    //   2. Query RoCEv2 GID via ctx.query_gid(ib_port, gid_index) to capture local GID.
-    //   3. Call verbs::QueuePair::create(pd, cq, cq, cfg) to instantiate qp_.
-    //   4. Package and store local endpoint parameters.
-    [[nodiscard]] static inline std::expected<PeerLink, std::string> create(
-        [[maybe_unused]] const Context& ctx,
-        [[maybe_unused]] const ProtectionDomain& pd,
-        [[maybe_unused]] const CompletionQueue& cq,
-        [[maybe_unused]] uint8_t ib_port = 1,
-        [[maybe_unused]] int gid_index = 1,
-        [[maybe_unused]] const QpConfig& cfg = {}
+        [[nodiscard]] static inline std::expected<PeerLink, std::string> create(
+            const Context& ctx,
+            const ProtectionDomain& pd,
+            const CompletionQueue& cq,
+            uint8_t ib_port = 1,
+            int gid_index = 1,
+            const QpConfig& cfg = {}
     ) {
-        PeerLink link;
-        link.ib_port_ = ib_port;
-        link.gid_index_ = gid_index;
+        auto port_attr_ex = ctx.query_port(ib_port);
+        if (!port_attr_ex) {
+            return std::unexpected(
+                std::format("[PeerLink::create] Failed to retrieve port attributes for port {}: {}",
+                    ib_port,
+                    port_attr_ex.error()
+                )
+            );
+        }
+        const auto& port_attr = *port_attr_ex;
+        const auto lid = port_attr.lid;
 
-        // Implementation left for user in Zed per [D2.1.1]
-        return link;
+        auto psn_ex = qp_state::generate_psn();
+        if (!psn_ex) return std::unexpected(std::move(psn_ex).error());
+        const auto psn = *psn_ex;
+
+        auto gid_ex = ctx.query_gid(ib_port, gid_index);
+        if (!gid_ex) {
+            return std::unexpected(
+                std::format("[PeerLink::create] Failed to query gid at port {} and gid index {}: {}",
+                    ib_port,
+                    gid_index,
+                    gid_ex.error()
+                )
+            );
+        }
+        const auto gid = *gid_ex;
+
+        auto queue_pair_ex = QueuePair::create(pd, cq, cq, cfg);
+        if (!queue_pair_ex) return std::unexpected(queue_pair_ex.error());
+        QueuePair qp = std::move(*queue_pair_ex);
+
+        auto qpn = qp.qp_num();
+
+        RemoteEndpoint local {
+            .qpn = qpn,
+            .lid = lid,
+            .psn = psn,
+            .gid = gid,
+            // vaddr and rkey unused for SEDN/RECV
+        };
+
+        return PeerLink (std::move(qp), ib_port, gid_index, local);
     }
 
     // =========================================================================
@@ -74,18 +109,17 @@ public:
     // Q: Can we chain the state transitions using std::expected::and_then?
     // A: Yes! Mirrors the proven pattern from D1 (pingpong.cc Step 7):
     //    transition_rc_to_init -> transition_rc_to_rtr -> transition_rc_to_rts.
-    //
-    // TODO [D2.1.2 / D2.1.3]: Implement connect_rc()
-    //   1. Delegate to qp_state::transition_rc_to_init(qp_.get(), ib_port_).
-    //   2. Delegate to qp_state::transition_rc_to_rtr(qp_.get(), remote, ib_port_, gid_index_, path_mtu).
-    //   3. Delegate to qp_state::transition_rc_to_rts(qp_.get(), local_endpoint_.psn).
-    //   4. Store remote endpoint upon successful transition.
+
     [[nodiscard]] inline std::expected<void, std::string> connect_rc(
-        [[maybe_unused]] const RemoteEndpoint& remote,
-        [[maybe_unused]] enum ibv_mtu path_mtu = IBV_MTU_1024
+        const RemoteEndpoint& remote,
+        const enum ibv_mtu path_mtu = IBV_MTU_1024
     ) {
-        // Implementation left for user in Zed per [D2.1.2 / D2.1.3]
-        return {};
+            auto r = qp_state::transition_rc_to_init(qp_.get(), ib_port_)
+                .and_then([&]{ return qp_state::transition_rc_to_rtr(qp_.get(), remote, ib_port_, gid_index_, path_mtu); })
+                .and_then([&]{ return qp_state::transition_rc_to_rts(qp_.get(), local_endpoint_.psn); });
+            if (!r) return std::unexpected(std::move(r).error());
+            remote_endpoint_ = remote;
+            return {};
     }
 
     // =========================================================================
@@ -107,11 +141,15 @@ public:
     [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(qp_); }
 
 private:
-    QueuePair qp_{};
+    QueuePair qp_;
     uint8_t ib_port_{1};
     int gid_index_{1};
     RemoteEndpoint local_endpoint_{};
     RemoteEndpoint remote_endpoint_{};
+
+    PeerLink (QueuePair qp, uint8_t ib_port, int gid_index, RemoteEndpoint local) :
+        qp_ (std::move(qp)), ib_port_(ib_port), gid_index_ (gid_index), local_endpoint_(local) {}
+
 };
 
 } // namespace adder::verbs

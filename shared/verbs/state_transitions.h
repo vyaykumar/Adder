@@ -7,6 +7,7 @@
 #include <infiniband/verbs.h>
 #include <string>
 #include <system_error>
+#include <sys/random.h>
 
 namespace adder::verbs {
 
@@ -25,6 +26,27 @@ struct RemoteEndpoint {
 /// \see docs/man/02_queue_pairs_and_transports.md Section 2 (State Machine Transitions)
 /// \see docs/man/11_common_functions_pitfalls_and_best_practices.md (ibv_modify_qp)
 namespace qp_state {
+
+    [[nodiscard]] std::expected<uint32_t, std::string> generate_psn() {
+        uint32_t psn = 0;
+        ssize_t ret = 0;
+
+        do {
+            ret = getrandom(&psn, sizeof(psn), 0);
+        } while (ret == -1 && errno == EINTR);
+
+        if (ret != static_cast<ssize_t>(sizeof(psn))) {
+            int err = (ret == -1) ? errno : EIO;
+            return std::unexpected(
+                std::format("[generate_psn] getrandom failed: {} ({})",
+                    std::generic_category().message(err),
+                    err
+                )
+            );
+        }
+
+        return psn & 0xFFFFFFu;
+    }
 
 // =============================================================================
 // Reliable Connection (RC) Transitions
