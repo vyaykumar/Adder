@@ -27,7 +27,7 @@ struct RemoteEndpoint {
 /// \see docs/man/11_common_functions_pitfalls_and_best_practices.md (ibv_modify_qp)
 namespace qp_state {
 
-    [[nodiscard]] std::expected<uint32_t, std::string> generate_psn() {
+    [[nodiscard]] std::expected<uint32_t, std::string> inline generate_psn() {
         uint32_t psn = 0;
         ssize_t ret = 0;
 
