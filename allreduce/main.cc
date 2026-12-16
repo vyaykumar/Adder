@@ -9,10 +9,16 @@
 
 #include <allreduce/ring.h>
 #include <allreduce/tree.h>
+#include <allreduce/wr_id.h>
+#include <arpa/inet.h>
+#include <bits/socket.h>
+#include <netinet/in.h>
+
 #include <shared/verbs.h>
 #include <shared/latency_harness.h>
 #include <shared/affinity.h>
 #include <shared/free_list_pool.h>
+#include <sys/socket.h>
 
 #ifdef HAVE_MPI
 #include <mpi.h>
@@ -24,7 +30,7 @@ struct BenchmarkConfig {
     uint32_t rank{0};
     uint32_t world_size{4};
     std::string algorithm{"ring"}; // "ring" or "tree"
-    std::string device_name{""};   // RDMA device (e.g. rxe0, mlx5_0)
+    std::string device_name{};   // RDMA device (e.g. rxe0, mlx5_0)
     uint8_t ib_port{1};            // InfiniBand port number (default: 1)
     int g_index{1};                // GID index (default: 1 for RoCEv2/IPv4)
     std::string master_ip{"127.0.0.1"};
@@ -56,6 +62,34 @@ void print_usage(const char* prog) {
               << "  --check               Verify bit-exact reduction against reference\n"
               << "  --compare-mpi         Run side-by-side MPI_Allreduce comparison\n"
               << "  --output <file>       CSV output file\n";
+}
+
+bool write_exact(int fd, const void* buf, size_t len) {
+    const char* p = static_cast<const char*>(buf);
+    while (len > 0) {
+        ssize_t n = write(fd, p, len);
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            return false;
+        }
+        p += n;
+        len -= static_cast<size_t>(n);
+    }
+    return true;
+}
+
+bool read_exact(int fd, void* buf, size_t len) {
+    char* p = static_cast<char*>(buf);
+    while (len > 0) {
+        ssize_t n = read(fd, p, len);
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            return false;
+        }
+        p += n;
+        len -= static_cast<size_t>(n);
+    }
+    return true;
 }
 
 } // namespace
@@ -125,7 +159,7 @@ int main(int argc, char* argv[]) {
     std::vector<int32_t> reference(num_elements, 0);
 
     // Theoretical bit-exact sum: sum_{r=1}^N r = N*(N+1)/2
-    int32_t expected_sum = static_cast<int32_t>(cfg.world_size * (cfg.world_size + 1) / 2);
+    auto expected_sum = static_cast<int32_t>(cfg.world_size * (cfg.world_size + 1) / 2);
     for (size_t i = 0; i < num_elements; ++i) {
         reference[i] = expected_sum;
     }
@@ -133,59 +167,306 @@ int main(int argc, char* argv[]) {
     // Benchmark harness
     adder::shared::LatencyHistogram hist(cfg.iterations);
 
-    // =========================================================================
-    // Step 1: Device Enumeration & Shared Context Creation
-    // Goal: Enumerate available RDMA devices via adder::verbs::DeviceList,
-    // select cfg.device_name, and open the rank's shared Context (identical to D1 Step 1).
-    // =========================================================================
-    // TODO: Step 1 (DeviceList -> select_device -> Context::open)
+    // Friend from pingpong.cc
+    auto check = [&](auto&& res) -> bool {
+        if (!res) {
+            std::cerr << "[Rank " << cfg.rank << "] [Error] " << res.error() << "\n";
+            return false;
+        }
+        return true;
+    };
 
-    // =========================================================================
-    // Step 2: Port Query & Shared Protection Domain Allocation
-    // Goal: Verify active port state (IBV_PORT_ACTIVE), query local GID at cfg.g_index,
-    // and allocate the single shared ProtectionDomain for all peer QPs on this rank.
-    // =========================================================================
-    // TODO: Step 2 (context.query_port -> context.query_gid -> ProtectionDomain::alloc)
+    auto devices = adder::verbs::DeviceList {};
+    auto device_ex = devices.select_device(cfg.device_name);
+    if (!check(device_ex)) return 1;
+    const auto device = *device_ex;
 
-    // =========================================================================
-    // Step 3: Page-Aligned Tensor & Staging Buffer Registration
-    // Goal: Register two MemoryRegions on the shared ProtectionDomain:
-    //   1. tensor_mr: wraps the rank's data buffer (cfg.message_size bytes).
-    //   2. staging_mr: wraps a chunk-sized (or full-buffer for tree) scratchpad
-    //      where incoming remote packets land before SIMD accumulation.
-    // =========================================================================
-    // TODO: Step 3 (MemoryRegion::register_mr for tensor_mr and staging_mr)
+    auto context_ex = adder::verbs::Context::open(device);
+    if (!check(context_ex)) return 1;
+    const auto context = std::move(*context_ex);
 
-    // =========================================================================
-    // Step 4: Shared Completion Queue Creation
-    // Goal: Create a shared CompletionQueue sized to handle concurrent Send/Recv
-    // completions across all peer links (e.g. cq_depth = 256).
-    // =========================================================================
-    // TODO: Step 4 (CompletionQueue::create)
+    auto port_ex = context.query_port(cfg.ib_port);
+    if (!check(port_ex)) return 1;
+    const auto port = *port_ex;
+    if (port.state != IBV_PORT_ACTIVE) {
+        std::cerr << "[Rank " << cfg.rank << "] [Error] Port (" << static_cast<unsigned>(cfg.ib_port) << ") isn't active.\n";
+        return 1;
+    }
 
-    // =========================================================================
-    // Step 5: Topology Queue Pair Instantiation (Ring or Tree)
-    // Goal: Instantiate PeerLink connections attached to the shared Context, PD, and CQ:
-    //   - Ring: qp_next (to (rank + 1) % N) and qp_prev (from (rank + N - 1) % N).
-    //   - Tree: qp_parent, qp_left, qp_right per TreeTopology::compute().
-    // =========================================================================
-    // TODO: Step 5 (verbs::PeerLink::create on shared Context/PD/CQ)
+    auto gid_ex = context.query_gid(cfg.ib_port, cfg.g_index);
+    if (!check(gid_ex)) return 1;
+    const auto gid = *gid_ex;
 
-    // =========================================================================
-    // Step 6: Out-of-Band Parameter Exchange (TCP Ring or MPI_Allgather)
-    // Goal: Exchange RemoteEndpoint (QPN, LID, PSN, GID, vaddr, rkey) between
-    // connected neighbors in the Ring or Binary Tree.
-    // =========================================================================
-    // TODO: Step 6 (Exchange local and remote RemoteEndpoint parameters)
+    auto protection_domain_ex = adder::verbs::ProtectionDomain::alloc(context);
+    if (!check(protection_domain_ex)) return 1;
+    const auto protection_domain = std::move(*protection_domain_ex);
 
-    // =========================================================================
-    // Step 7: Queue Pair State Machine Progression (RESET -> INIT -> RTR -> RTS)
-    // Goal: Transition all active peer QPs to RTS via PeerLink::connect_rc(...)
-    // =========================================================================
-    // TODO: Step 7 (Arm all peer links to RTS and call RingAllReduce::setup_mesh / TreeAllReduce::setup)
+    uint64_t staging_bytes = (2*cfg.message_size);
+    if (cfg.algorithm == "ring") staging_bytes /= cfg.world_size;
 
-    std::cout << "// TODO: Initialize RingAllReduce / TreeAllReduce and QP mesh\n";
-    std::cout << "// TODO: Run " << cfg.warmup << " warmup rounds and " << cfg.iterations << " timed rounds\n";
+    struct CleanupCrew {
+        void operator()(std::byte* pointer) const noexcept {
+            operator delete[](pointer, std::align_val_t{4096});
+        }
+    };
+
+    // std::unique_ptr<std::byte[], CleanupCrew> staging(
+    //     new (std::align_val_t{4096}) std::byte[staging_bytes]{}
+    // );
+
+    std::vector staging (staging_bytes, std::byte{0});
+
+    auto tensor_memory_region_ex = adder::verbs::MemoryRegion::
+        register_buffer(protection_domain, buffer.data(), cfg.message_size);
+    if (!check(tensor_memory_region_ex)) return 1;
+    auto tensor_memory_region = std::move(*tensor_memory_region_ex);
+
+    auto staging_memory_region_ex = adder::verbs::MemoryRegion::
+        register_buffer(protection_domain, staging.data(), staging_bytes);
+    if (!check(staging_memory_region_ex)) return 1;
+    auto staging_memory_region = std::move(*staging_memory_region_ex);
+
+    auto completion_queue_ex = adder::verbs::CompletionQueue::create(context, 256);
+    if (!check(completion_queue_ex)) return 1;
+    auto completion_queue = std::move(*completion_queue_ex);
+
+    std::optional<adder::verbs::PeerLink> queue_pair_next, queue_pair_prev;
+    std::optional<adder::verbs::PeerLink> queue_pair_parent, queue_pair_left, queue_pair_right;
+    adder::verbs::QpConfig queue_pair_config {};
+
+    if (cfg.algorithm == "ring") {
+        auto peer_link_ex = adder::verbs::PeerLink
+            ::create(context, protection_domain, completion_queue, cfg.ib_port, cfg.g_index, queue_pair_config);
+        if (!check(peer_link_ex)) return 1;
+        queue_pair_next.emplace(std::move(*peer_link_ex));
+
+        peer_link_ex = adder::verbs::PeerLink
+            ::create(context, protection_domain, completion_queue, cfg.ib_port, cfg.g_index, queue_pair_config);
+        if (!check(peer_link_ex)) return 1;
+        queue_pair_prev.emplace(std::move(*peer_link_ex));
+    }
+    else if (cfg.algorithm == "tree") {
+        auto topo = adder::allreduce::TreeTopology::compute(cfg.rank, cfg.world_size);
+
+        if (topo.parent_rank >= 0) {
+            auto peer_link_ex = adder::verbs::PeerLink
+                ::create(context, protection_domain, completion_queue, cfg.ib_port, cfg.g_index, queue_pair_config);
+            if (!check(peer_link_ex)) return 1;
+            queue_pair_parent.emplace(std::move(*peer_link_ex));
+        }
+        if (topo.left_child_rank >= 0) {
+            auto peer_link_ex = adder::verbs::PeerLink
+                ::create(context, protection_domain, completion_queue, cfg.ib_port, cfg.g_index, queue_pair_config);
+            if (!check(peer_link_ex)) return 1;
+            queue_pair_left.emplace(std::move(*peer_link_ex));
+        }
+        if (topo.right_child_rank >= 0) {
+            auto peer_link_ex = adder::verbs::PeerLink
+                ::create(context, protection_domain, completion_queue, cfg.ib_port, cfg.g_index, queue_pair_config);
+            if (!check(peer_link_ex)) return 1;
+            queue_pair_right.emplace(std::move(*peer_link_ex));
+        }
+    }
+
+    struct RankEndpoints {
+        uint32_t rank {0};
+        union {
+            struct RingEndpoints {adder::verbs::RemoteEndpoint next, prev; } ring;
+            struct TreeEndpoints {adder::verbs::RemoteEndpoint parent, left, right; } tree;
+        } endpoints {};
+    };
+
+    RankEndpoints local_endpoint {
+        .rank = cfg.rank,
+        // .endpoints =
+    };
+    if (cfg.algorithm == "ring") {
+        local_endpoint.endpoints.ring.next = queue_pair_next -> local_endpoint();
+        local_endpoint.endpoints.ring.prev = queue_pair_prev -> local_endpoint();
+    }
+    else if (cfg.algorithm == "tree") {
+        if (queue_pair_parent) local_endpoint.endpoints.tree.parent = queue_pair_parent -> local_endpoint();
+        if (queue_pair_left)   local_endpoint.endpoints.tree.left   = queue_pair_left   -> local_endpoint();
+        if (queue_pair_right)  local_endpoint.endpoints.tree.right  = queue_pair_right  -> local_endpoint();
+    }
+
+    std::vector<RankEndpoints> table(cfg.world_size);
+    table[0] = local_endpoint;
+
+    std::vector<int> peer_fds (cfg.world_size - 1);
+    int client_fd = -1;
+
+    if (cfg.rank == 0) {
+        int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (listen_fd < 0) {
+            std::cerr << "[Rank 0] [Error] Failed to create TCP listen socket\n";
+            return 1;
+        }
+
+        int opt = 1;
+        setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+        struct sockaddr_in serv_addr{};
+        serv_addr.sin_family = AF_INET;
+        serv_addr.sin_addr.s_addr = INADDR_ANY;
+        serv_addr.sin_port = htons(cfg.tcp_port);
+
+        if (bind(listen_fd, reinterpret_cast<struct sockaddr*>(&serv_addr), sizeof(serv_addr)) < 0) {
+            close(listen_fd);
+            std::cerr << "[Rank 0] [Error] TCP bind failed on port " << cfg.tcp_port << "\n";
+            return 1;
+        }
+
+        if (listen(listen_fd, static_cast<int>(cfg.world_size)) < 0) {
+            close(listen_fd);
+            std::cerr << "[Rank 0] [Error] TCP listen failed\n";
+            return 1;
+        }
+
+        for (auto& fd : peer_fds) {
+            int cfd = accept(listen_fd, nullptr, nullptr);
+            if (cfd < 0) {
+                for (int open_fd : peer_fds)
+                    if (open_fd > 0) close(open_fd);
+                close(listen_fd);
+                std::cerr << "[Rank 0] [Error] TCP accept failed\n";
+                return 1;
+            }
+            fd = cfd;
+
+            RankEndpoints endpoint{};
+            if (!read_exact(fd, &endpoint, sizeof(endpoint))) {
+                for (int open_fd : peer_fds)
+                    if (open_fd > 0) close(open_fd);
+                close(listen_fd);
+                std::cerr << "[Rank 0] [Error] TCP read of RankEndpoints failed\n";
+                return 1;
+            }
+            if (endpoint.rank >= cfg.world_size) {
+                for (int open_fd : peer_fds)
+                    if (open_fd > 0) close(open_fd);
+                close(listen_fd);
+                std::cerr << "[Rank 0] [Error] Invalid rank " << endpoint.rank << "\n";
+                return 1;
+            }
+            table[endpoint.rank] = endpoint;
+        }
+
+        close(listen_fd);
+
+        for (int fd : peer_fds) {
+            if (!write_exact(fd, table.data(), table.size() * sizeof(RankEndpoints))) {
+                for (int open_fd : peer_fds)
+                    if (open_fd > 0) close(open_fd);
+                std::cerr << "[Rank 0] [Error] TCP broadcast of RankEndpoints table failed\n";
+                return 1;
+            }
+        }
+    } else {
+        sockaddr_in serv_addr{};
+        serv_addr.sin_family = AF_INET;
+        serv_addr.sin_port = htons(cfg.tcp_port);
+        if (inet_pton(AF_INET, cfg.master_ip.c_str(), &serv_addr.sin_addr) <= 0) {
+            std::cerr << "[Rank " << cfg.rank << "] [Error] Invalid master IP: " << cfg.master_ip << "\n";
+            return 1;
+        }
+
+        for (int retries = 20; retries > 0; --retries) {
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) {
+                std::cerr << "[Rank " << cfg.rank << "] [Error] Failed to create TCP client socket\n";
+                return 1;
+            }
+            if (connect(fd, reinterpret_cast<struct sockaddr*>(&serv_addr), sizeof(serv_addr)) == 0) {
+                client_fd = fd;
+                break;
+            }
+            close(fd);
+            usleep(100'000);
+        }
+
+        if (client_fd < 0) {
+            std::cerr << "[Rank " << cfg.rank << "] [Error] TCP connect failed to "
+                      << cfg.master_ip << ":" << cfg.tcp_port << "\n";
+            return 1;
+        }
+
+        if (!write_exact(client_fd, &local_endpoint, sizeof(local_endpoint))) {
+            close(client_fd);
+            std::cerr << "[Rank " << cfg.rank << "] [Error] TCP send of local_endpoint failed\n";
+            return 1;
+        }
+        if (!read_exact(client_fd, table.data(), table.size() * sizeof(RankEndpoints))) {
+            close(client_fd);
+            std::cerr << "[Rank " << cfg.rank << "] [Error] TCP read of RankEndpoints table failed\n";
+            return 1;
+        }
+    }
+
+    
+    if (cfg.algorithm == "ring") {
+        auto conn_ex = queue_pair_next->connect_rc (table[(cfg.rank + 1) % cfg.world_size].endpoints.ring.prev, port.active_mtu);
+        if (!check(conn_ex)) return 1;
+        conn_ex = queue_pair_prev->connect_rc (table[(cfg.rank + cfg.world_size - 1) % cfg.world_size].endpoints.ring.next, port.active_mtu);
+        if (!check(conn_ex)) return 1;
+    }
+    else if (cfg.algorithm == "tree") {
+        auto topo = adder::allreduce::TreeTopology::compute(cfg.rank, cfg.world_size);
+        if (queue_pair_parent) {
+            auto parent_rank = static_cast<size_t>(topo.parent_rank);
+            if ((cfg.rank % 2) == 1) {
+                if (auto conn_ex = queue_pair_parent -> connect_rc (table[parent_rank].endpoints.tree.left, port.active_mtu); !check(conn_ex)) return 1;
+            }
+            else {
+                if (auto conn_ex = queue_pair_parent -> connect_rc (table[parent_rank].endpoints.tree.right, port.active_mtu); !check(conn_ex)) return 1;
+            }
+        }
+        if (queue_pair_left) {
+            auto left_rank   = static_cast<size_t>(topo.left_child_rank);
+            if (auto conn_ex = queue_pair_left -> connect_rc (table[left_rank].endpoints.tree.parent, port.active_mtu); !check(conn_ex)) return 1;
+        }
+        if (queue_pair_right) {
+            auto right_rank  = static_cast<size_t>(topo.right_child_rank);
+            if (auto conn_ex = queue_pair_right -> connect_rc (table[right_rank].endpoints.tree.parent, port.active_mtu); !check(conn_ex)) return 1;
+        }
+    }
+
+    if (cfg.rank == 0) {
+        for (int fd : peer_fds) {
+            char ready{};
+            if (!read_exact(fd, &ready, sizeof(ready))) {
+                for (int open_fd : peer_fds)
+                    if (open_fd > 0) close(open_fd);
+                std::cerr << "[Rank 0] [Error] Barrier recv ready failed\n";
+                return 1;
+            }
+        }
+
+        char go{'G'};
+        for (int fd : peer_fds) {
+            if (!write_exact(fd, &go, sizeof(go))) {
+                for (int open_fd : peer_fds)
+                    if (open_fd > 0) close(open_fd);
+                std::cerr << "[Rank 0] [Error] Barrier send go failed\n";
+                return 1;
+            }
+            close(fd);
+        }
+    } else {
+        char ready{'R'};
+        if (!write_exact(client_fd, &ready, sizeof(ready))) {
+            close(client_fd);
+            std::cerr << "[Rank " << cfg.rank << "] [Error] Barrier send ready failed\n";
+            return 1;
+        }
+        char go{};
+        if (!read_exact(client_fd, &go, sizeof(go))) {
+            close(client_fd);
+            std::cerr << "[Rank " << cfg.rank << "] [Error] Barrier recv go failed\n";
+            return 1;
+        }
+        close(client_fd);
+    }
 
     // =========================================================================
     // Step 8: Collective Benchmark Loop, Bit-Exact Verification & MPI Comparison
@@ -193,12 +474,74 @@ int main(int argc, char* argv[]) {
     // LatencyHistogram, verify every element against reference[i] == N*(N+1)/2,
     // and optionally benchmark MPI_Allreduce side-by-side when --compare-mpi is set.
     // =========================================================================
-    // Timing simulation placeholder for scaffolding
-    for (size_t iter = 0; iter < cfg.iterations; ++iter) {
-        uint64_t t0 = adder::shared::NanosecondClock::now_ns();
-        // TODO: invoke allreduce execute()
-        uint64_t t1 = adder::shared::NanosecondClock::now_ns();
-        hist.record(t1 - t0);
+
+    auto run_benchmark = [&](auto& engine) -> bool {
+        // WarmupLoops
+        for (size_t idx {}; idx < cfg.warmup; ++idx)
+            if (!check(
+                engine.execute(buffer.data(), cfg.message_size)
+            )) return false;
+
+        // TimedLoops
+        for (size_t iter = 0; iter < cfg.iterations; ++iter) {
+            const uint64_t t0 = adder::shared::NanosecondClock::now_ns();
+            if (!check(
+                engine.execute(buffer.data(), cfg.message_size)
+            )) return false;
+            const uint64_t t1 = adder::shared::NanosecondClock::now_ns();
+
+            hist.record(t1 - t0);
+        }
+
+        if (cfg.check_correctness) {
+            std::ranges::fill(buffer, static_cast<int32_t>(cfg.rank + 1));
+            if (!check(engine.execute(buffer.data(), cfg.message_size))) return false;
+
+            for (size_t idx {}; idx < num_elements; ++idx)
+                if (buffer[idx] != reference[idx]) {
+                    std::cerr << "[Rank " << cfg.rank << "] [FAIL] Mismatch at " << idx <<
+                        ": got " << buffer[idx] << ", expected " << reference[idx] << "\n";
+                    return false;
+                }
+        }
+
+        return true;
+    };
+
+    if (cfg.algorithm == "ring") {
+        adder::allreduce::RingNodeConfig ring_node_config {
+            .rank = cfg.rank,
+            .world_size = cfg.world_size,
+            .chunk_size = cfg.message_size/cfg.world_size,
+            .total_elements = num_elements,
+            .is_float =false
+        };
+
+        adder::allreduce::RingAllReduce ring (ring_node_config);
+        if (!check(ring.setup_mesh(
+            &(*queue_pair_next),
+            &(*queue_pair_prev),
+            nullptr,
+            &completion_queue,
+            &tensor_memory_region,
+            &staging_memory_region
+        ))) return 1;
+
+        if (!run_benchmark(ring)) return 1;
+    }
+    else if (cfg.algorithm == "tree") {
+        adder::allreduce::TreeAllReduce tree (adder::allreduce::TreeTopology::compute(cfg.rank, cfg.world_size));
+        if (!check(tree.setup(
+            queue_pair_parent ? &(*queue_pair_parent) : nullptr,
+            queue_pair_left ? &(*queue_pair_left) : nullptr,
+            queue_pair_right ? &(*queue_pair_right) : nullptr,
+            nullptr,
+            &completion_queue,
+            &tensor_memory_region,
+            &staging_memory_region
+        ))) return 1;
+
+        if (!run_benchmark(tree)) return 1;
     }
 
     hist.sort_samples();

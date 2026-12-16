@@ -113,3 +113,18 @@ The core discipline of this project is hypothesis-driven engineering. Before exe
 - **Hypothesis**: Binary tree will achieve lower latency for small messages ($< 64\text{ KB}$) due to fewer step hops ($2\log_2 N$ vs $2(N-1)$), but Ring will dominate for $\ge 256\text{ KB}$ due to full link bandwidth saturation moving only $2\frac{N-1}{N}S$ bytes.
 - **Result**: [Pending run]
 - **Gap & Conclusion**: [Pending run]
+
+### Experiment: Hockney Alpha/Beta prediction
+- **Date**: 14-Dec-26
+
+#### 1. Hypothesis (Written BEFORE running test)
+I have never heard of Hockney Alpha/Beta in my entire life.
+I have now heard of Hockney Alpha/beta. Basically, the metric is a relationship between number of sequential steps and number of sequential bytes.
+Tree wins on alpha, cause a log_2 N hops are shorter than N-1 hops. Ring wins on beta, cause the payload is sent as chunks.
+There exists a threshold value, at rank N=4, under which tree wins, else ring does.
+Fancy stuff. Beyond me. Will look at it later.
+'Puter tells me that this threshold value is ~1.05KB, derived through D1 rxe0 alpha ~= 3.176us and b\~= 2.43ns/B. 
+
+#### 2. Experimental Result
+
+#### 3. Gap Analysis & Root Cause
