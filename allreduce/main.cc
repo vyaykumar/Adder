@@ -580,6 +580,45 @@ int main(int argc, char* argv[]) {
     }
 
 #ifdef HAVE_MPI
+    if (cfg.run_mpi_comparison) {
+        std::vector<int32_t> mpi_send(num_elements, static_cast<int32_t>(cfg.rank + 1));
+        std::vector<int32_t> mpi_recv(num_elements, 0);
+        adder::shared::LatencyHistogram mpi_hist(cfg.iterations);
+
+        for (size_t idx = 0; idx < cfg.warmup; ++idx) {
+            MPI_Allreduce(mpi_send.data(), mpi_recv.data(), static_cast<int>(num_elements),
+                          MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+        }
+
+        for (size_t iter = 0; iter < cfg.iterations; ++iter) {
+            const uint64_t t0 = adder::shared::NanosecondClock::now_ns();
+            MPI_Allreduce(mpi_send.data(), mpi_recv.data(), static_cast<int>(num_elements),
+                          MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+            const uint64_t t1 = adder::shared::NanosecondClock::now_ns();
+            mpi_hist.record(t1 - t0);
+        }
+
+        mpi_hist.sort_samples();
+        double mpi_mean_ns = mpi_hist.mean();
+        double mpi_time_sec = mpi_mean_ns / 1e9;
+        double mpi_bw_gbps = (mpi_time_sec > 0.0)
+            ? (static_cast<double>(cfg.message_size) * 8.0 / (mpi_time_sec * 1e9))
+            : 0.0;
+        double pct_of_mpi = (mpi_bw_gbps > 0.0) ? (bw_gbps / mpi_bw_gbps * 100.0) : 0.0;
+
+        if (cfg.rank == 0) {
+            std::cout << "\n---------------- MPI_Allreduce Baseline -----------\n"
+                      << " Mean Latency: " << mpi_mean_ns / 1000.0 << " us\n"
+                      << " P50 Latency:  " << mpi_hist.percentile(50.0) / 1000.0 << " us\n"
+                      << " P99 Latency:  " << mpi_hist.percentile(99.0) / 1000.0 << " us\n"
+                      << " Effective BW: " << mpi_bw_gbps << " Gbps\n"
+                      << " Adder / MPI:  " << pct_of_mpi << " %\n"
+                      << "---------------------------------------------------\n";
+        }
+    }
+#endif
+
+#ifdef HAVE_MPI
     MPI_Finalize();
 #endif
     return 0;
