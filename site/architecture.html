@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adder | 01 Architecture | Verbs &amp; C++23 Design</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">P1</span>
+        <span>ADDER // RDMA ENGINE</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="quickstart.html"><span class="nav-num">-01</span> Quickstart</a>
+        <a href="index.html"><span class="nav-num">00</span> Overview</a>
+        <a class="active" href="architecture.html"><span class="nav-num">01</span> Architecture</a>
+        <a href="benchmarks.html"><span class="nav-num">02</span> Benchmarks</a>
+        <a href="diagnostics.html"><span class="nav-num">03</span> Diagnostics</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-head">
+      <div class="page-head-main">
+        <div class="eyebrow">01 // System Architecture &amp; C++23 Design</div>
+        <h1>Control Plane vs. Hot Path</h1>
+        <p class="lead">
+          Move-only RAII wrappers and <code>std::expected</code> error pipelines run strictly during startup. Once Queue Pairs reach <code>IBV_QPS_RTS</code>, the timed loop executes direct <code>ibv_post_send</code>, <code>ibv_post_recv</code>, and <code>ibv_poll_cq</code> calls with zero heap allocations.
+        </p>
+      </div>
+      <div class="page-head-meta">
+        <div class="eyebrow">RAII Teardown Order</div>
+        <div><code>QP &rarr; MR &rarr; CQ &rarr; PD &rarr; Context</code></div>
+        <div class="muted" style="margin-top: 6px;">Prevents Linux kernel <code>-EBUSY</code> resource leaks when closing verbs descriptors.</div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Verbs Object Hierarchy &amp; Zero-Copy Data Flow</h2>
+        <span class="band-index">01.1 // DATAPATH DIAGRAM</span>
+      </div>
+      <div class="svg-frame" role="img" aria-label="Adder RDMA Control Plane and Data Plane Architecture Diagram">
+        <svg viewBox="0 0 1040 440" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow-tyrian" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+            </marker>
+            <marker id="arrow-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-ok)" />
+            </marker>
+            <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-warn)" />
+            </marker>
+          </defs>
+
+          <rect x="14" y="14" width="1012" height="104" fill="var(--svg-zone)" stroke="var(--svg-warn)" stroke-dasharray="5 4" />
+          <text x="28" y="35" fill="var(--svg-warn)" font-family="monospace" font-size="11" font-weight="700">COLD CONTROL PLANE (Startup Only | std::expected&lt;T, std::string&gt; RAII Setup)</text>
+
+          <rect x="14" y="134" width="440" height="292" fill="var(--svg-zone)" stroke="var(--svg-stroke)" />
+          <text x="28" y="156" fill="var(--svg-accent)" font-family="monospace" font-size="11" font-weight="700">RANK A USERSPACE (Pinned Core | Zero-Alloc Hot Path)</text>
+
+          <rect x="586" y="134" width="440" height="292" fill="var(--svg-zone)" stroke="var(--svg-stroke)" />
+          <text x="600" y="156" fill="var(--svg-accent)" font-family="monospace" font-size="11" font-weight="700">RANK B USERSPACE (Peer Rank | Pinned Core)</text>
+
+          <!-- Fabric Box: RoCEv2 UDP :4791 above wire lines, FABRIC anchored at bottom -->
+          <rect x="472" y="172" width="96" height="254" fill="var(--svg-box)" stroke="var(--svg-accent)" stroke-width="1.5" />
+          <text x="520" y="191" text-anchor="middle" fill="var(--svg-muted)" font-family="monospace" font-size="10" font-weight="700">RoCEv2</text>
+          <text x="520" y="204" text-anchor="middle" fill="var(--svg-muted)" font-family="monospace" font-size="10">UDP :4791</text>
+          <text x="520" y="284" text-anchor="middle" fill="var(--svg-muted)" font-family="monospace" font-size="10">rdma_rxe</text>
+          <text x="520" y="298" text-anchor="middle" fill="var(--svg-muted)" font-family="monospace" font-size="10">or RNIC</text>
+          <text x="520" y="334" text-anchor="middle" fill="var(--svg-ok)" font-family="monospace" font-size="10">Zero-Copy</text>
+          <text x="520" y="348" text-anchor="middle" fill="var(--svg-ok)" font-family="monospace" font-size="10">WQE / CQE</text>
+          <text x="520" y="410" text-anchor="middle" fill="var(--svg-accent)" font-family="monospace" font-size="11" font-weight="700">FABRIC</text>
+
+          <rect x="28" y="48" width="255" height="54" fill="var(--svg-box)" stroke="var(--svg-stroke)" />
+          <text x="40" y="69" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">DeviceList &rarr; Context &rarr; PD</text>
+          <text x="40" y="88" fill="var(--svg-muted)" font-family="monospace" font-size="10">query_port() &middot; query_gid() &middot; alloc()</text>
+
+          <rect x="345" y="48" width="350" height="54" fill="var(--svg-box)" stroke="var(--svg-warn)" />
+          <text x="520" y="69" text-anchor="middle" fill="var(--svg-warn)" font-family="monospace" font-size="12" font-weight="700">TCP Out-of-Band Exchange (:18515)</text>
+          <text x="520" y="88" text-anchor="middle" fill="var(--svg-muted)" font-family="monospace" font-size="10">RankEndpoints { qpn, lid, psn, gid }</text>
+
+          <rect x="755" y="48" width="255" height="54" fill="var(--svg-box)" stroke="var(--svg-stroke)" />
+          <text x="767" y="69" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">QP State Machine (qp_state)</text>
+          <text x="767" y="88" fill="var(--svg-ok)" font-family="monospace" font-size="10">RESET &rarr; INIT &rarr; RTR &rarr; RTS</text>
+
+          <line x1="283" y1="75" x2="341" y2="75" stroke="var(--svg-warn)" stroke-width="1.6" marker-end="url(#arrow-warn)" />
+          <line x1="695" y1="75" x2="751" y2="75" stroke="var(--svg-warn)" stroke-width="1.6" marker-end="url(#arrow-warn)" />
+
+          <rect x="30" y="176" width="190" height="92" fill="var(--svg-box)" stroke="var(--svg-accent)" stroke-width="1.5" />
+          <text x="42" y="198" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">MemoryRegion (ibv_mr)</text>
+          <text x="42" y="216" fill="var(--svg-muted)" font-family="monospace" font-size="10">Tensor MR + 2-Slot Staging</text>
+          <text x="42" y="232" fill="var(--svg-muted)" font-family="monospace" font-size="10">FreeListMemoryPool (O(1))</text>
+          <text x="42" y="250" fill="var(--svg-accent)" font-family="monospace" font-size="10">lkey / rkey (4KB aligned)</text>
+
+          <rect x="250" y="176" width="186" height="92" fill="var(--svg-box)" stroke="var(--svg-ok)" stroke-width="1.5" />
+          <text x="262" y="198" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">PeerLink (ibv_qp)</text>
+          <text x="262" y="216" fill="var(--svg-ok)" font-family="monospace" font-size="10">SQ: post_send(wr) [signaled]</text>
+          <text x="262" y="232" fill="var(--svg-ok)" font-family="monospace" font-size="10">RQ: pipelined pre-post RECV</text>
+          <text x="262" y="250" fill="var(--svg-muted)" font-family="monospace" font-size="10">packed 64-bit wr_id tags</text>
+
+          <line x1="220" y1="222" x2="246" y2="222" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arrow-tyrian)" />
+          <text x="233" y="214" text-anchor="middle" fill="var(--svg-accent)" font-family="monospace" font-size="9">SGE</text>
+
+          <rect x="250" y="298" width="186" height="82" fill="var(--svg-box)" stroke="var(--svg-stroke)" />
+          <text x="262" y="320" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">CompletionQueue</text>
+          <text x="262" y="338" fill="var(--svg-muted)" font-family="monospace" font-size="10">poll(4, wc) + FIFO counts</text>
+          <text x="262" y="354" fill="var(--svg-accent)" font-family="monospace" font-size="10">_mm_pause() tight spin</text>
+          <text x="262" y="369" fill="var(--svg-muted)" font-family="monospace" font-size="9">NanosecondClock::now_ns()</text>
+
+          <rect x="30" y="298" width="190" height="82" fill="var(--svg-box)" stroke="var(--svg-stroke)" />
+          <text x="42" y="320" fill="var(--svg-accent)" font-family="monospace" font-size="12" font-weight="700">AVX2 Reduction Kernel</text>
+          <text x="42" y="338" fill="var(--svg-muted)" font-family="monospace" font-size="10">vaddps / vpaddd (%ymm0..3)</text>
+          <text x="42" y="354" fill="var(--svg-muted)" font-family="monospace" font-size="10">staging[slot] &rarr; tensor[idx]</text>
+          <text x="42" y="369" fill="var(--svg-ok)" font-family="monospace" font-size="9">Disjoint 2-slot DMA guard</text>
+
+          <line x1="343" y1="268" x2="343" y2="294" stroke="var(--svg-ok)" stroke-width="1.5" marker-end="url(#arrow-ok)" />
+          <text x="366" y="285" fill="var(--svg-ok)" font-family="monospace" font-size="9">CQE</text>
+          <line x1="250" y1="339" x2="224" y2="339" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#arrow-tyrian)" />
+
+          <!-- Wire Arrows cleanly below RoCEv2 UDP :4791 -->
+          <line x1="436" y1="218" x2="600" y2="218" stroke="var(--svg-ok)" stroke-width="2.2" marker-end="url(#arrow-ok)" />
+          <line x1="604" y1="246" x2="440" y2="246" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#arrow-tyrian)" />
+
+          <rect x="604" y="176" width="184" height="92" fill="var(--svg-box)" stroke="var(--svg-ok)" stroke-width="1.5" />
+          <text x="616" y="198" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">Peer PeerLink</text>
+          <text x="616" y="216" fill="var(--svg-ok)" font-family="monospace" font-size="10">RQ: Pre-posted Recv WR</text>
+          <text x="616" y="232" fill="var(--svg-ok)" font-family="monospace" font-size="10">SQ: Ring Next / Tree Parent</text>
+          <text x="616" y="250" fill="var(--svg-muted)" font-family="monospace" font-size="10">min_rnr_timer = 12</text>
+
+          <rect x="818" y="176" width="190" height="92" fill="var(--svg-box)" stroke="var(--svg-accent)" stroke-width="1.5" />
+          <text x="830" y="198" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">Peer MemoryRegion</text>
+          <text x="830" y="216" fill="var(--svg-muted)" font-family="monospace" font-size="10">Pinned Tensor / Staging MR</text>
+          <text x="830" y="232" fill="var(--svg-muted)" font-family="monospace" font-size="10">GuardedMemoryPool option</text>
+          <text x="830" y="250" fill="var(--svg-accent)" font-family="monospace" font-size="10">lkey / rkey</text>
+
+          <line x1="788" y1="222" x2="814" y2="222" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arrow-tyrian)" />
+
+          <rect x="604" y="298" width="184" height="82" fill="var(--svg-box)" stroke="var(--svg-stroke)" />
+          <text x="616" y="320" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">Peer CompletionQueue</text>
+          <text x="616" y="338" fill="var(--svg-muted)" font-family="monospace" font-size="10">poll(batch) noexcept</text>
+          <text x="616" y="354" fill="var(--svg-muted)" font-family="monospace" font-size="10">Zero kernel syscalls</text>
+
+          <rect x="818" y="298" width="190" height="82" fill="var(--svg-box)" stroke="var(--svg-stroke)" />
+          <text x="830" y="320" fill="var(--ink)" font-family="monospace" font-size="12" font-weight="700">Provenance &amp; HDR</text>
+          <text x="830" y="338" fill="var(--svg-muted)" font-family="monospace" font-size="10">LatencyHistogram (P99.99)</text>
+          <text x="830" y="354" fill="var(--svg-muted)" font-family="monospace" font-size="10">git SHA &middot; CPU &middot; core</text>
+
+          <line x1="696" y1="268" x2="696" y2="294" stroke="var(--svg-ok)" stroke-width="1.5" marker-end="url(#arrow-ok)" />
+        </svg>
+        <div class="caption">D1 point-to-point transport + D2 double-buffered Ring &amp; Binary Tree AllReduce architecture.</div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Core Modules &amp; C++23 Choices</h2>
+        <span class="band-index">01.2 // MODULES</span>
+      </div>
+      <div class="swiss-grid">
+        <div class="cell span-4">
+          <div class="eyebrow">shared/verbs/*</div>
+          <h3>RAII Verbs &amp; Monadic Control Plane</h3>
+          <p class="muted"><code>DeviceList</code>, <code>Context</code>, <code>ProtectionDomain</code>, <code>MemoryRegion</code>, <code>CompletionQueue</code>, <code>QueuePair</code>, and <code>PeerLink</code> use move-only handles and <code>std::expected&lt;T, std::string&gt;</code> with zero hot-path exceptions.</p>
+        </div>
+        <div class="cell span-4">
+          <div class="eyebrow">allreduce/ring.cc</div>
+          <h3>Double-Buffered Ring AllReduce</h3>
+          <p class="muted">2-phase Scatter-Reduce + All-Gather moving <code>2(N&minus;1)/N &middot; S</code> bytes per rank. Alternates <code>slot = k &amp; 1</code> inside <code>staging_mr_</code> so incoming step <em>k</em>+1 DMA never overwrites step <em>k</em> AVX2 reduction.</p>
+        </div>
+        <div class="cell span-4">
+          <div class="eyebrow">allreduce/tree.cc</div>
+          <h3>Binary Tree AllReduce</h3>
+          <p class="muted">2-phase Reduce-Up + Broadcast-Down across <code>TreeTopology</code> (<code>parent</code>, <code>left</code>, <code>right</code>), using disjoint <code>[0, S)</code> and <code>[S, 2S)</code> staging slices and pre-posted Phase 2 RECVs for optimal small-message latency.</p>
+        </div>
+        <div class="cell span-6">
+          <div class="eyebrow">shared/free_list_pool.h &amp; ring_buffer.h</div>
+          <h3>Page-Aligned Memory &amp; Lock-Free Primitives</h3>
+          <p class="muted">Pre-allocated <code>FreeListMemoryPool</code> (with hugepage fallback and validated <code>_SC_PAGESIZE</code> alignment), <code>GuardedMemoryPool</code> (<code>PROT_NONE</code> guard pages), and cacheline-aligned <code>SpscRingBuffer</code>.</p>
+        </div>
+        <div class="cell span-6">
+          <div class="eyebrow">shared/latency_harness.h &amp; affinity.h</div>
+          <h3>Provenance &amp; Core Pinning</h3>
+          <p class="muted">Monotonic <code>NanosecondClock</code>, sorted <code>LatencyHistogram</code>, <code>sched_setaffinity</code> thread pinning, and <code>ProvenanceMetadata</code> stamping git SHA, CPU model, compiler, and pinned cores into every CSV.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>ADDER // 01 ARCHITECTURE</span>
+      <span><a href="benchmarks.html">Next: 02 / Benchmarks &rarr;</a></span>
+    </footer>
+  </main>
+</body>
+</html>

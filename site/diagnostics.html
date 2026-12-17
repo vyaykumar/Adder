@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adder | 03 Diagnostics | RNR Root Cause &amp; Fault Traces</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">P1</span>
+        <span>ADDER // RDMA ENGINE</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="quickstart.html"><span class="nav-num">-01</span> Quickstart</a>
+        <a href="index.html"><span class="nav-num">00</span> Overview</a>
+        <a href="architecture.html"><span class="nav-num">01</span> Architecture</a>
+        <a href="benchmarks.html"><span class="nav-num">02</span> Benchmarks</a>
+        <a class="active" href="diagnostics.html"><span class="nav-num">03</span> Diagnostics</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-head">
+      <div class="page-head-main">
+        <div class="eyebrow">03 // Transport Diagnostics &amp; Control-Plane Safety</div>
+        <h1>Root-Cause Engineering</h1>
+        <p class="lead">
+          Two concrete systems investigations: eliminating an 11.99 ms Soft-RoCE RNR NAK retry floor in <code>RingAllReduce</code>, and enforcing leak-free <code>std::expected</code> error propagation across the verbs control plane.
+        </p>
+      </div>
+      <div class="page-head-meta">
+        <div class="eyebrow">Verified Fix</div>
+        <div><strong>Before:</strong> 11,991.6 &mu;s (1 KB Ring P50)</div>
+        <div><strong>After:</strong> 85.61 &mu;s (<strong>140.1&times;</strong> speedup)</div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Case Study: Eliminating the 11.99 ms Ring RNR NAK Floor</h2>
+        <span class="band-index">03.1 // RNR DIAGNOSIS</span>
+      </div>
+      <div class="swiss-grid">
+        <div class="cell span-4">
+          <div class="eyebrow">00 / Symptom</div>
+          <h3>Inverse Latency Curve</h3>
+          <p class="muted">In baseline commit <code>bda257d</code>, small Ring transfers (1&ndash;16 KB) sat on a flat <code>11.99 ms</code> P50 floor, and counter-intuitively dropped to <code>6.84 ms</code> as payloads grew to 256 KB.</p>
+        </div>
+        <div class="cell span-4">
+          <div class="eyebrow">01 / Root Cause</div>
+          <h3>Just-in-Time RECV vs. min_rnr_timer=12</h3>
+          <p class="muted">Posting <code>qp_prev_->post_recv()</code> inside the step loop raced upstream <code>post_send()</code> on microsecond chunks, triggering 6&times; ~2 ms <code>rdma_rxe</code> RNR NAK retries per iteration.</p>
+        </div>
+        <div class="cell span-4 cell-tyrian">
+          <div class="eyebrow">02 / Fix (447a025)</div>
+          <h3>Pipelined RECV + FIFO CQ Counts</h3>
+          <p>Pre-posted Step 0 in <code>setup_mesh()</code> and next-step RECVs before every SEND, with <code>buffered_sends_</code> / <code>buffered_recvs_</code> counters preventing lost batched CQEs. Result: <strong>85.61 &mu;s</strong> at 1 KB.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Control-Plane std::expected Fault Traces</h2>
+        <span class="band-index">03.2 // OBSERVED LOGS</span>
+      </div>
+      <div class="code-panel">
+        <div class="code-header">
+          <span>Captured from results_epyc_v2/epyc_fault_diagnostics.txt &amp; EPYC session logs</span>
+          <button class="copy-btn" data-copy="fault-log">Copy</button>
+        </div>
+        <pre id="fault-log"><code><span class="tok-comment">=== Fault 1: Missing RDMA device ===</span>
+<span class="tok-cmd">./build/pingpong</span> <span class="tok-flag">--client</span> <span class="tok-str">127.0.0.1</span> <span class="tok-flag">--device</span> <span class="tok-str">mlx5_fake</span>
+<span class="tok-err">[Client] [Error]</span> <span class="tok-op">[DeviceList::select_device]</span> Device <span class="tok-str">'mlx5_fake'</span> not found among <span class="tok-num">1</span> discovered device(s)
+
+<span class="tok-comment">=== Fault 2: Invalid IB port ===</span>
+<span class="tok-cmd">./build/allreduce_bench</span> <span class="tok-flag">--rank</span> <span class="tok-num">0</span> <span class="tok-flag">--world-size</span> <span class="tok-num">2</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span> <span class="tok-flag">--ib-port</span> <span class="tok-num">99</span>
+<span class="tok-err">[Rank 0] [Error]</span> <span class="tok-op">[Context::query_port]</span> Failed to query port <span class="tok-num">99</span> on device <span class="tok-str">'rxe0'</span>: Invalid argument (<span class="tok-num">22</span>)
+
+<span class="tok-comment">=== Fault 3: OOB TCP port collision (duplicate Rank 0) ===</span>
+<span class="tok-cmd">mpirun</span> <span class="tok-flag">-np</span> <span class="tok-num">4</span> ./build/allreduce_bench <span class="tok-flag">--port</span> <span class="tok-num">18675</span> <span class="tok-flag">--compare-mpi</span>
+<span class="tok-err">[Rank 0] [Error]</span> TCP bind failed on port <span class="tok-num">18675</span>
+
+<span class="tok-comment">=== Fault 4: Data-plane CQE failure (netns bridge drop) ===</span>
+<span class="tok-cmd">sudo ./scripts/run_d2_d3_d4_sweeps.sh</span> <span class="tok-flag">--mode</span> <span class="tok-str">netns</span> <span class="tok-flag">--suite</span> <span class="tok-str">d2</span>
+<span class="tok-err">[Rank 0] [Error]</span> <span class="tok-op">[RingAllReduce::execute]</span> CQE failed
+
+<span class="tok-comment">=== Fault 5: Watchdog timeout (loopback UD / RDMA_WRITE) ===</span>
+<span class="tok-cmd">./build/pingpong</span> <span class="tok-flag">--client</span> <span class="tok-str">127.0.0.1</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span> <span class="tok-flag">--transport</span> <span class="tok-str">ud</span> <span class="tok-flag">--size</span> <span class="tok-num">64</span>
+<span class="tok-err">[Client] [Timeout]</span> Stuck waiting for: completion</code></pre>
+      </div>
+
+      <div class="code-panel" style="margin-top: 1.25rem;">
+        <div class="code-header">
+          <span>Additional Reachable Control-Plane Guards (Verified in Source — Not Executed on EPYC)</span>
+          <button class="copy-btn" data-copy="fault-source-log">Copy</button>
+        </div>
+        <pre id="fault-source-log"><code><span class="tok-comment">=== Guard 6: Locked memory limit exceeded (shared/verbs/memory_region.h:34-43) ===</span>
+<span class="tok-cmd">ulimit -l 64 &amp;&amp; ./build/allreduce_bench</span> <span class="tok-flag">--rank</span> <span class="tok-num">0</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span> <span class="tok-flag">--size</span> <span class="tok-num">16777216</span>
+<span class="tok-err">[Rank 0] [Error]</span> <span class="tok-op">[MemoryRegion::register_buffer]</span> Failed to register buffer (...): Cannot allocate memory (<span class="tok-num">12</span>) (exceeded locked memory limit; check <span class="tok-str">'ulimit -l'</span>)
+
+<span class="tok-comment">=== Guard 7: GID index out of table bounds (shared/verbs/context.h:103-112) ===</span>
+<span class="tok-cmd">./build/allreduce_bench</span> <span class="tok-flag">--rank</span> <span class="tok-num">0</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span> <span class="tok-flag">--gid-idx</span> <span class="tok-num">2000</span>
+<span class="tok-err">[Rank 0] [Error]</span> <span class="tok-op">[Context::query_gid]</span> Failed to query gid <span class="tok-num">2000</span> at port <span class="tok-num">1</span> for <span class="tok-str">'rxe0'</span>: Invalid argument (<span class="tok-num">22</span>)
+
+<span class="tok-comment">=== Guard 8: OOB TCP coordinator unreachable (allreduce/main.cc:389-390) ===</span>
+<span class="tok-cmd">./build/allreduce_bench</span> <span class="tok-flag">--rank</span> <span class="tok-num">1</span> <span class="tok-flag">--master-ip</span> <span class="tok-str">10.200.99.99</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span>
+<span class="tok-err">[Rank 1] [Error]</span> TCP connect failed to <span class="tok-str">10.200.99.99:18515</span></code></pre>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Network Namespace Datapath Note</h2>
+        <span class="band-index">03.3 // LINUX NETNS</span>
+      </div>
+      <div class="swiss-grid">
+        <div class="cell span-6">
+          <h3>Why <code>netns_rxe_cluster.sh</code> Exists</h3>
+          <p class="muted">Single-namespace loopback short-circuits inside Linux <code>rxe_loopback(skb)</code>, bypassing <code>dev_queue_xmit()</code>. Placing each rank in <code>adder_ns0..3</code> over <code>veth</code> pairs and bridge <code>adder_br0</code> forces packets through the full kernel egress/ingress stack.</p>
+        </div>
+        <div class="cell span-6">
+          <h3>Cloud Host Observation</h3>
+          <p class="muted">On GCP Ubuntu 24.04 Minimal, TCP over <code>adder_br0</code> connected cleanly, while <code>rxe_ns*</code> hit <code>CQE failed</code> without <code>iptables</code> / <code>veth</code> checksum-offload tuning; all published EPYC D2 sweeps ran in verified <code>local-loopback</code> mode.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>ADDER // 03 DIAGNOSTICS</span>
+      <span><a href="quickstart.html">Next: -01 / Quickstart &rarr;</a></span>
+    </footer>
+  </main>
+</body>
+</html>

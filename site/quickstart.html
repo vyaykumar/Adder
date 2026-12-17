@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adder | -01 Quickstart | Build, Run &amp; Roadmap</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">P1</span>
+        <span>ADDER // RDMA ENGINE</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a class="active" href="quickstart.html"><span class="nav-num">-01</span> Quickstart</a>
+        <a href="index.html"><span class="nav-num">00</span> Overview</a>
+        <a href="architecture.html"><span class="nav-num">01</span> Architecture</a>
+        <a href="benchmarks.html"><span class="nav-num">02</span> Benchmarks</a>
+        <a href="diagnostics.html"><span class="nav-num">03</span> Diagnostics</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-head">
+      <div class="page-head-main">
+        <div class="eyebrow">-01 // Reproducible Build, Execution &amp; Future Roadmap</div>
+        <h1>Build &amp; Quickstart</h1>
+        <p class="lead">
+          Tested on Debian 12 (Clang 17 + <code>libc++</code>) and Ubuntu 24.04 LTS (Clang 18.1 + <code>libc++</code>) with Linux <code>rdma_rxe</code>. Zero third-party C++ dependencies beyond <code>libibverbs</code>, <code>librdmacm</code>, and optional OpenMPI.
+        </p>
+      </div>
+      <div class="page-head-meta">
+        <div class="eyebrow">Standards</div>
+        <div><strong>Host / Hot Path:</strong> C++23 / C23</div>
+        <div><strong>Flags:</strong> <code>-O3 -march=native -stdlib=libc++</code></div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Dependencies, Soft-RoCE &amp; CMake Build</h2>
+        <span class="band-index">-01.1 // SETUP</span>
+      </div>
+      <div class="code-panel">
+        <div class="code-header">
+          <span>Ubuntu 24.04 / Debian 12: Toolchain, rdma_rxe &amp; Ninja Build</span>
+          <button class="copy-btn" data-copy="build-cmd">Copy</button>
+        </div>
+        <pre id="build-cmd"><code><span class="tok-comment"># 1. Install Clang, libc++, RDMA verbs, perftest, and optional OpenMPI</span>
+<span class="tok-cmd">sudo</span> apt update &amp;&amp; <span class="tok-cmd">sudo</span> apt install <span class="tok-flag">-y</span> \
+  build-essential cmake ninja-build clang lld libc++-dev libc++abi-dev \
+  rdma-core libibverbs-dev librdmacm-dev ibverbs-utils perftest \
+  openmpi-bin libopenmpi-dev git python3-matplotlib python3-pandas
+
+<span class="tok-comment"># 2. Load Soft-RoCE (replace ens4 with your active NIC from `ip -br link`)</span>
+<span class="tok-cmd">sudo</span> modprobe <span class="tok-str">rdma_rxe</span>
+<span class="tok-cmd">sudo</span> rdma link add <span class="tok-str">rxe0</span> type rxe netdev <span class="tok-str">ens4</span>
+<span class="tok-cmd">ibv_devinfo</span>
+
+<span class="tok-comment"># 3. Configure &amp; build C++23 / C23 targets</span>
+<span class="tok-cmd">cmake</span> <span class="tok-flag">-B</span> <span class="tok-path">build</span> <span class="tok-flag">-G</span> Ninja \
+  <span class="tok-flag">-DCMAKE_C_COMPILER=</span><span class="tok-str">clang</span> <span class="tok-flag">-DCMAKE_CXX_COMPILER=</span><span class="tok-str">clang++</span> \
+  <span class="tok-flag">-DCMAKE_CXX_FLAGS=</span><span class="tok-str">"-stdlib=libc++"</span> <span class="tok-flag">-DCMAKE_BUILD_TYPE=</span><span class="tok-str">Release</span>
+<span class="tok-cmd">cmake</span> <span class="tok-flag">--build</span> <span class="tok-path">build</span></code></pre>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Run D1 Ping-Pong &amp; D2 Collectives</h2>
+        <span class="band-index">-01.2 // EXECUTION</span>
+      </div>
+      <div class="swiss-grid">
+        <div class="cell span-6">
+          <div class="code-panel">
+            <div class="code-header">
+              <span>D1: 100k-Sample 64B RC Ping-Pong</span>
+              <button class="copy-btn" data-copy="run-d1">Copy</button>
+            </div>
+            <pre id="run-d1"><code><span class="tok-cmd">./build/pingpong</span> <span class="tok-flag">--server</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span> <span class="tok-flag">--gid-idx</span> <span class="tok-num">1</span> \
+  <span class="tok-flag">--transport</span> <span class="tok-str">rc</span> <span class="tok-flag">--size</span> <span class="tok-num">64</span> <span class="tok-flag">--iters</span> <span class="tok-num">100000</span> <span class="tok-flag">--warmup</span> <span class="tok-num">5000</span> <span class="tok-flag">--pin-core</span> <span class="tok-num">0</span> &amp;
+<span class="tok-cmd">sleep</span> <span class="tok-num">1</span>
+<span class="tok-cmd">./build/pingpong</span> <span class="tok-flag">--client</span> <span class="tok-str">127.0.0.1</span> <span class="tok-flag">--device</span> <span class="tok-str">rxe0</span> <span class="tok-flag">--gid-idx</span> <span class="tok-num">1</span> \
+  <span class="tok-flag">--transport</span> <span class="tok-str">rc</span> <span class="tok-flag">--size</span> <span class="tok-num">64</span> <span class="tok-flag">--iters</span> <span class="tok-num">100000</span> <span class="tok-flag">--warmup</span> <span class="tok-num">5000</span> <span class="tok-flag">--pin-core</span> <span class="tok-num">1</span> \
+  <span class="tok-flag">--output</span> <span class="tok-path">results/d1_rc_64b.csv</span></code></pre>
+          </div>
+        </div>
+        <div class="cell span-6">
+          <div class="code-panel">
+            <div class="code-header">
+              <span>D2: 4-Rank Ring &amp; Tree Sweep + Plots</span>
+              <button class="copy-btn" data-copy="run-d2">Copy</button>
+            </div>
+            <pre id="run-d2"><code><span class="tok-cmd">chmod</span> <span class="tok-flag">+x</span> <span class="tok-path">scripts/*.sh</span>
+<span class="tok-cmd">./scripts/run_d2_d3_d4_sweeps.sh</span> \
+  <span class="tok-flag">--mode</span> <span class="tok-str">local-loopback</span> <span class="tok-flag">--suite</span> <span class="tok-str">d2</span> <span class="tok-flag">--iters</span> <span class="tok-num">300</span> <span class="tok-flag">--warmup</span> <span class="tok-num">50</span>
+
+<span class="tok-cmd">python3</span> <span class="tok-path">scripts/plot_results.py</span></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Sunset Deliverables &amp; MultiArch Handoff</h2>
+        <span class="band-index">-01.3 // HANDOFF</span>
+      </div>
+      <div class="swiss-grid">
+        <div class="cell span-6">
+          <span class="tag tag-sunset">Sunset // D3</span>
+          <h3 style="margin-top: 10px;">Straggler-Aware Chunk Scheduling</h3>
+          <p class="muted">Ported conceptually to <strong>Parallax</strong> (<code>P4</code>, Spring CSE 732): Parallax takes over the straggler-telemetry role properly, using C23 <code>libbpf</code> (eBPF) + C++23 <code>CUPTI</code> + MAD straggler detection across Adder and Sidewinder, rather than synthetic chunk-reassignment inside Adder.</p>
+        </div>
+        <div class="cell span-6">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <span class="tag tag-road">Stretch Goal</span>
+            <span class="tag tag-sunset">Sunset // D4</span>
+          </div>
+          <h3 style="margin-top: 10px;">In-Network Aggregation Emulation</h3>
+          <p class="muted">Scoped strictly as a stretch goal to be entertained only if time permitted; deferred from <code>Adder v1.0</code> and carried forward into <strong>P5: Turnstile</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>ADDER // -01 QUICKSTART</span>
+      <span><a href="index.html">Back to 00 / Overview &rarr;</a></span>
+    </footer>
+  </main>
+</body>
+</html>

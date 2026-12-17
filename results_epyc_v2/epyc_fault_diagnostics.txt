@@ -1,0 +1,21 @@
+=== Fault 1: Missing RDMA device ===
+=========================================================
+ Adder RDMA Ping-Pong Latency Benchmark (D1)
+ Role:       Client (Sender first)
+ Transport:  rc
+ Msg Size:   64 bytes
+ Mode:       Two-Sided (SEND/RECV)
+ Inline:     Disabled
+ Iterations: 100000 (warmup: 5000)
+ GID Index:  1
+=========================================================
+[Client] [Error] [DeviceList::select_device] Device 'mlx5_fake' not found among 1 discovered device(s)
+=== Fault 2: Invalid IB port ===
+=========================================================
+ Adder All-Reduce Benchmark (D2)
+ Algorithm:   ring
+ World Size:  2
+ Buffer Size: 1024 KB (1048576 B)
+ Iterations:  1000 (warmup: 100)
+=========================================================
+[Rank 0] [Error] [Context::query_port] Failed to query port 99 on device 'rxe0': Invalid argument (22)

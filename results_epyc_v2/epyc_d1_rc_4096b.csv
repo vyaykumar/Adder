@@ -1,0 +1,7 @@
+# provenance: date=2026-12-17T04:50:43Z, git_commit=bda257d, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=pingpong_rc, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=1
+message_size,transport,direction,percentile,latency_ns,samples,active_mtu
+4096,rc,tx,50,16145,100000,1024
+4096,rc,tx,90,20335,100000,1024
+4096,rc,tx,99,743632,100000,1024
+4096,rc,tx,99.9,1.39761e+06,100000,1024
+4096,rc,tx,99.99,1.5091e+06,100000,1024

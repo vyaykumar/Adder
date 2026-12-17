@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adder | 00 Overview | C++23 RDMA Engine</title>
+  <meta name="description" content="Adder v1.0: C++23 user-space RDMA ping-pong and Ring/Tree AllReduce engine built on libibverbs over Soft-RoCE." />
+  <link rel="stylesheet" href="style.css" />
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">P1</span>
+        <span>ADDER // RDMA ENGINE</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="quickstart.html"><span class="nav-num">-01</span> Quickstart</a>
+        <a class="active" href="index.html"><span class="nav-num">00</span> Overview</a>
+        <a href="architecture.html"><span class="nav-num">01</span> Architecture</a>
+        <a href="benchmarks.html"><span class="nav-num">02</span> Benchmarks</a>
+        <a href="diagnostics.html"><span class="nav-num">03</span> Diagnostics</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-head">
+      <div class="page-head-main">
+        <div class="tag-row">
+          <span class="tag tag-tyrian">P1 // v1.0 Complete (D1 + D2)</span>
+          <span class="tag">MultiArch Series</span>
+          <span class="tag">C++23 / C23</span>
+          <span class="tag">libibverbs &middot; Soft-RoCE</span>
+        </div>
+        <h1>P1: Adder</h1>
+        <p class="lead">
+          A zero-allocation C++23 user-space RDMA transport and collective communication engine built directly on Linux <code>libibverbs</code>, extending core-pinned busy-polling and page-aligned memory pools from single-host IPC across a network.
+        </p>
+      </div>
+      <div class="page-head-meta">
+        <div class="eyebrow">Repository Provenance</div>
+        <div><strong>Branch:</strong> <code>feat/D2-RingAllReduce</code> (<code>447a025</code>)</div>
+        <div><strong>Compilers:</strong> Clang 17 / 18.1 (<code>libc++</code>, <code>-O3 -march=native</code>)</div>
+        <div><strong>Source:</strong> <a href="https://github.com/vyaykumar/Adder">github.com/vyaykumar/Adder</a></div>
+      </div>
+    </section>
+
+    <section class="swiss-grid" aria-label="Headline Metrics">
+      <div class="cell cell-tyrian span-3">
+        <div class="eyebrow">D1 Bare-Metal P50</div>
+        <div class="kpi-num">3.176 &mu;s</div>
+        <div class="kpi-label">64B RC RTT on AMD A9-9425 (+2.12% vs. <code>ib_send_lat</code>, 100k samples)</div>
+      </div>
+      <div class="cell span-3">
+        <div class="eyebrow">D2 RNR Elimination</div>
+        <div class="kpi-num">140.1&times;</div>
+        <div class="kpi-label">1 KB Ring P50 drop (11.99 ms &rarr; 85.61 &mu;s) via pipelined RECV pre-posting</div>
+      </div>
+      <div class="cell span-3">
+        <div class="eyebrow">D2 Ring vs. Tree</div>
+        <div class="kpi-num">2.37&times;</div>
+        <div class="kpi-label">16 MB Ring speedup: 1.561 Gbps algbw (2.341 Gbps Bus BW) vs. Tree 0.660 Gbps</div>
+      </div>
+      <div class="cell span-3">
+        <div class="eyebrow">Userspace Residency</div>
+        <div class="kpi-num">99.2%</div>
+        <div class="kpi-label"><code>perf stat</code> on 55&times;16 MB collectives (4.822 s user vs. 0.040 s sys)</div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Deliverable Scope &amp; Verification Matrix</h2>
+        <span class="band-index">00.1 // STATUS</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Deliverable</th>
+              <th>Module</th>
+              <th>Status</th>
+              <th>Scope &amp; Measured Ground Truth</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>D1: Ping-Pong Engine</strong></td>
+              <td class="num"><code>pingpong/pingpong.cc</code></td>
+              <td><span class="tag tag-ok">Implemented</span></td>
+              <td>RC / Inline / Write / UD CLI; 100k-sample CSV parity on Debian 12 A9-9425 (<code>3.176 &mu;s</code>) and GCP EPYC 7B13 (<code>7.460 &mu;s</code>).</td>
+            </tr>
+            <tr>
+              <td><strong>D2: Ring &amp; Tree AllReduce</strong></td>
+              <td class="num"><code>allreduce/{ring,tree,main}.cc</code></td>
+              <td><span class="tag tag-ok">Implemented</span></td>
+              <td>Bit-exact (<code>N*(N+1)/2</code>) <code>N=4, 8</code> collectives, double-buffered DMA staging, AVX2 reduction, Hockney crossover at <code>256 KB</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>D3: Straggler Scheduling</strong></td>
+              <td class="num"><code>straggler/*</code></td>
+              <td><span class="tag tag-sunset">Sunset</span></td>
+              <td>Ported conceptually to <strong>Parallax</strong> (<code>P4</code>, Spring CSE 732): Parallax takes over the straggler-telemetry role properly, using C23 <code>libbpf</code> (eBPF) + C++23 <code>CUPTI</code> + MAD straggler detection across Adder and Sidewinder, rather than synthetic chunk-reassignment inside Adder.</td>
+            </tr>
+            <tr>
+              <td><strong>D4: In-Network Aggregation</strong></td>
+              <td class="num"><code>innet_agg/*</code></td>
+              <td>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                  <span class="tag tag-road">Stretch Goal</span>
+                  <span class="tag tag-sunset">Sunset</span>
+                </div>
+              </td>
+              <td>Scoped strictly as a stretch goal to be entertained only if time permitted; deferred from <code>Adder v1.0</code> and carried forward into <strong>P5: Turnstile</strong>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Explore Each Aspect</h2>
+        <span class="band-index">00.2 // DIRECTORY</span>
+      </div>
+      <div class="swiss-grid">
+        <div class="cell span-6">
+          <a class="dir-link" href="architecture.html">
+            <div>
+              <div class="eyebrow">01 // Architecture</div>
+              <h3>Verbs Control Plane, RAII &amp; Double-Buffered Data Path</h3>
+              <p class="muted">Inline SVG diagram, reverse teardown hierarchy, <code>std::expected</code> error handling, and <code>shared/</code> memory pools.</p>
+            </div>
+            <div class="dir-arrow">Open 01 / Architecture &rarr;</div>
+          </a>
+        </div>
+        <div class="cell span-6">
+          <a class="dir-link" href="benchmarks.html">
+            <div>
+              <div class="eyebrow">02 // Benchmarks</div>
+              <h3>A9-9425 vs. EPYC 7B13, Ring-vs-Tree &amp; AVX2 Disassembly</h3>
+              <p class="muted">Comparison matrix, OpenMPI 32 MiB L3 spill, <code>N=8</code> SMT scaling, <code>perf stat</code>, and updated PNG plots.</p>
+            </div>
+            <div class="dir-arrow">Open 02 / Benchmarks &rarr;</div>
+          </a>
+        </div>
+        <div class="cell span-6">
+          <a class="dir-link" href="diagnostics.html">
+            <div>
+              <div class="eyebrow">03 // Diagnostics</div>
+              <h3>RNR NAK Root-Cause Fix &amp; Control-Plane Fault Traces</h3>
+              <p class="muted">How <code>min_rnr_timer=12</code> created an 11.99 ms floor, the Cycle Skew proof, and live <code>std::expected</code> fault logs.</p>
+            </div>
+            <div class="dir-arrow">Open 03 / Diagnostics &rarr;</div>
+          </a>
+        </div>
+        <div class="cell span-6">
+          <a class="dir-link" href="quickstart.html">
+            <div>
+              <div class="eyebrow">-01 // Quickstart</div>
+              <h3>Build, Soft-RoCE Setup &amp; Future Roadmap</h3>
+              <p class="muted">Copyable Ubuntu 24.04 / Debian 12 CMake + Clang <code>libc++</code> commands, CLI flags, and D3/D4 roadmap boundaries.</p>
+            </div>
+            <div class="dir-arrow">Open -01 / Quickstart &rarr;</div>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>MultiArch Series Progression</h2>
+        <span class="band-index">00.3 // SERIES</span>
+      </div>
+      <div class="series-grid">
+        <div class="cell cell-tyrian">
+          <div class="eyebrow">P1 // Complete (v1.0)</div>
+          <h3>Adder</h3>
+          <p>C++23 user-space RDMA transport &amp; Ring/Tree AllReduce engine (Oct &rsquo;26 &ndash; Dec &rsquo;26).</p>
+        </div>
+        <div class="cell">
+          <div class="eyebrow">P2 // In Progress</div>
+          <h3>Sidewinder</h3>
+          <p class="muted">Portable CUDA C++ Tiled FP32 SGEMM &amp; Fused Online-Softmax FlashAttention kernels.</p>
+        </div>
+        <div class="cell">
+          <div class="eyebrow">P3 // Shelved</div>
+          <h3>AirLock</h3>
+          <p class="muted"><code>io_uring</code> + <code>cudaHostRegister</code> 3-slot H2D DMA staging fabric (paused to keep C/C++/CUDA focus).</p>
+        </div>
+        <div class="cell">
+          <div class="eyebrow">P4 // Spring CSE 732</div>
+          <h3>Parallax</h3>
+          <p class="muted">C23 <code>libbpf</code> (eBPF) + C++23 <code>CUPTI</code> + MAD straggler profiler across Adder &amp; Sidewinder (inherits D3).</p>
+        </div>
+        <div class="cell">
+          <div class="eyebrow">P5 // Future</div>
+          <h3>Turnstile</h3>
+          <p class="muted">In-network aggregation &amp; MoE incast fabric (inherits Adder&rsquo;s deferred D4 stretch goal).</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>ADDER // v1.0 (OCT &rsquo;26 &ndash; DEC &rsquo;26) &middot; VIJAY KUMAR S</span>
+      <span>SWISS-GRID &middot; NEUE HAAS GROTESK</span>
+    </footer>
+  </main>
+</body>
+</html>

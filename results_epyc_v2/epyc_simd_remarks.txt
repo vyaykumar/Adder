@@ -1,0 +1,10 @@
+allreduce/ring.cc:232:5: remark: vectorized loop (vectorization width: 8, interleaved count: 4) [-Rpass=loop-vectorize]
+  232 |     for (; i < count; ++i) {
+      |     ^
+allreduce/ring.cc:248:5: remark: vectorized loop (vectorization width: 8, interleaved count: 4) [-Rpass=loop-vectorize]
+  248 |     for (; i < count; ++i) {
+      |     ^
+allreduce/ring.cc:248:5: remark: vectorized loop (vectorization width: 8, interleaved count: 4) [-Rpass=loop-vectorize]
+allreduce/ring.cc:232:5: remark: vectorized loop (vectorization width: 8, interleaved count: 4) [-Rpass=loop-vectorize]
+  232 |     for (; i < count; ++i) {
+      |     ^

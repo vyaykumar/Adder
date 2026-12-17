@@ -1,0 +1,48 @@
+# provenance: date=2026-12-17T10:03:06Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,1024,1.39657e+06,85610.5,9.96592e+06,0.00586582,300
+# provenance: date=2026-12-17T10:03:07Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,4096,2.27628e+06,94600,9.96848e+06,0.0143954,300
+# provenance: date=2026-12-17T10:03:10Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,16384,6.34917e+06,6.01198e+06,1.09515e+07,0.0206439,300
+# provenance: date=2026-12-17T10:03:11Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,65536,4.34498e+06,5.03252e+06,1.17683e+07,0.120665,300
+# provenance: date=2026-12-17T10:03:13Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,262144,2.46962e+06,1.48722e+06,7.52948e+06,0.849179,300
+# provenance: date=2026-12-17T10:03:15Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,1048576,5.89986e+06,5.64177e+06,9.21455e+06,1.42183,300
+# provenance: date=2026-12-17T10:03:23Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,4194304,2.20904e+07,2.15846e+07,3.07314e+07,1.51896,300
+# provenance: date=2026-12-17T10:03:54Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_ring, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+ring,4,16777216,8.6007e+07,8.55398e+07,9.99705e+07,1.56054,300
+# provenance: date=2026-12-17T10:03:55Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,1024,181128,40745,2.71413e+06,0.0452276,300
+# provenance: date=2026-12-17T10:03:55Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,4096,87937.2,80760,102795,0.372629,300
+# provenance: date=2026-12-17T10:03:56Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,16384,383835,223400,2.74917e+06,0.34148,300
+# provenance: date=2026-12-17T10:03:57Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,65536,1.43786e+06,904172,3.29145e+06,0.364631,300
+# provenance: date=2026-12-17T10:03:58Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,262144,3.57121e+06,3.42753e+06,6.02183e+06,0.587238,300
+# provenance: date=2026-12-17T10:04:03Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,1048576,1.32904e+07,1.33952e+07,1.55814e+07,0.631177,300
+# provenance: date=2026-12-17T10:04:22Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,4194304,5.11307e+07,5.12719e+07,5.48039e+07,0.656249,300
+# provenance: date=2026-12-17T10:05:34Z, git_commit=447a025, hardware_config_id=AMD_EPYC_7B13_Linux_7.0.0-1021-gcp, config_name=allreduce_tree, cpu_model="AMD EPYC 7B13", kernel_version="Linux 7.0.0-1021-gcp", compiler_version="Clang 18.1", compiler_flags="-O3 -march=native", cpu_governor=unsupported, turbo_state=unknown, pinned_cores=0
+algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples
+tree,4,16777216,2.0324e+08,2.03017e+08,2.13113e+08,0.660389,300

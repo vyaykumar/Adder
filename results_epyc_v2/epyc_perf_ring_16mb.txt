@@ -1,0 +1,31 @@
+=========================================================
+ Adder All-Reduce Benchmark (D2)
+ Algorithm:   ring
+ World Size:  4
+ Buffer Size: 16384 KB (16777216 B)
+ Iterations:  50 (warmup: 5)
+=========================================================
+
+---------------- Benchmark Summary ----------------
+ Nodes:        4
+ Mean Latency: 85160.3 us
+ P50 Latency:  84818.5 us
+ P99 Latency:  97748.3 us
+ Effective BW: 1.57606 Gbps
+---------------------------------------------------
+
+ Performance counter stats for './build/allreduce_bench --rank 0 --world-size 4 --pin-core 0 --device rxe0 --gid-idx 1 --port 18695 --algorithm ring --size 16777216 --iters 50 --warmup 5':
+
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+   <not supported>      L1-dcache-load-misses                                                 
+   <not supported>      LLC-load-misses                                                       
+   <not supported>      branch-misses                                                         
+              1280      context-switches                                                      
+
+       5.254964811 seconds time elapsed
+
+       4.822431000 seconds user
+       0.040036000 seconds sys
+
+

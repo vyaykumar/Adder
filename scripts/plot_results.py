@@ -88,6 +88,7 @@ class ProvenanceInfo:
     cpu_governor: str = "performance"
     turbo_state: str = "unknown"
     pinned_cores: str = "0,1"
+    mpi_transport: str = ""
     raw_fields: Dict[str, str] = field(default_factory=dict)
 
     def format_subtitle(self) -> str:
@@ -229,32 +230,33 @@ def plot_d1_pingpong(results_dir: Path, output_dir: Path) -> Path:
                 label=f"ib_send_lat 64B P50 ({ib_p50_us:.2f} us)")
     ax1.axhline(target_ceiling_us, color=PALETTE["baseline"], linestyle="--", linewidth=1.4,
                 label=f"+20% Parity Target ({target_ceiling_us:.2f} us)")
-    ax1.axhspan(0, target_ceiling_us, color="#2ca02c", alpha=0.07)
+    ax1.axhspan(1.0, target_ceiling_us, color="#2ca02c", alpha=0.07)
 
     ax1.annotate(
-        "64B RC P50 = 3.18 us (+2.1% vs ib_send_lat)\nInline = 3.44 us (+262 ns Soft-RoCE double-copy)",
+        "64B RC: 3.18 us (+2.1%)\nInline: 3.44 us (+262 ns)",
         xy=(0, 3.18),
-        xytext=(0.35, 18.0),
+        xytext=(0.05, 55.0),
         arrowprops=dict(arrowstyle="->", color="#222222", lw=1.1),
-        fontsize=8.5,
+        fontsize=8.0,
         bbox=dict(boxstyle="round,pad=0.3", facecolor="#fff8dc", edgecolor="#d4a373"),
     )
     ax1.annotate(
-        "250 Hz Linux Preemption Quantum (~4.0 ms)\non Dual-Core AMD A9-9425",
+        "250 Hz Preemption (~4 ms)\n2-Core AMD A9-9425",
         xy=(2, 3972.0),
-        xytext=(1.15, 450.0),
+        xytext=(2.15, 110.0),
         arrowprops=dict(arrowstyle="->", color="#ae2012", lw=1.1),
-        fontsize=8.5,
+        fontsize=8.0,
         bbox=dict(boxstyle="round,pad=0.3", facecolor="#ffe5e5", edgecolor="#ae2012"),
     )
 
     ax1.set_yscale("log")
+    ax1.set_ylim(1.5, 4e4)
     ax1.set_xticks(x_idx)
     ax1.set_xticklabels(pct_labels)
     ax1.set_ylabel("One-Way Latency (us, log scale)")
     ax1.set_xlabel("Latency Percentile")
     ax1.set_title("A. Tail Latency CDF Profile & 250Hz Preemption Step")
-    ax1.legend(loc="upper left", fontsize=8)
+    ax1.legend(loc="lower right", fontsize=7.8, framealpha=0.95)
 
     # Panel B: Message Size Scaling (64B .. 64KB) RC vs UD (<= 1024B MTU) vs ib_send_lat
     sizes = np.array([64, 128, 256, 512, 1024, 2048, 4096, 16384, 65536], dtype=float)
@@ -380,9 +382,9 @@ def plot_d2_crossover(results_dir: Path, output_dir: Path) -> Path:
     ax2.annotate(
         "Ring transfers 1.5S bytes/node vs Tree 4.0S\n-> 2.67x higher asymptotic throughput at >=1MB",
         xy=(4194304, ring_bw_gbps[-2] if len(ring_bw_gbps) >= 2 else 2.1),
-        xytext=(16384, (max(ring_bw_gbps) if len(ring_bw_gbps) else 2.2) * 0.68),
+        xytext=(1200, (max(ring_bw_gbps) if len(ring_bw_gbps) else 2.2) * 0.56),
         arrowprops=dict(arrowstyle="->", color=PALETTE["ring"], lw=1.2),
-        fontsize=8.5,
+        fontsize=8.2,
         bbox=dict(boxstyle="round,pad=0.3", facecolor="#e0fbfc", edgecolor=PALETTE["ring"]),
     )
 
@@ -466,16 +468,17 @@ def plot_d2_mpi_parity(results_dir: Path, output_dir: Path) -> Path:
     ax2.axhline(100.0, color="#333333", linestyle=":", linewidth=1.2, label="100% MPI Parity Reference")
 
     for bar, pct in zip(bars_pct, parity_pct):
-        ax2.text(bar.get_x() + bar.get_width() / 2, pct + 1.5, f"{pct:.1f}%\n(PASS)",
+        label_txt = f"{pct:.1f}%\n(PASS)" if pct >= 70.0 else f"{pct:.1f}%"
+        ax2.text(bar.get_x() + bar.get_width() / 2, pct + 1.5, label_txt,
                  ha="center", va="bottom", fontsize=9, fontweight="bold", color="#005f73")
 
     ax2.set_xticks(x)
     ax2.set_xticklabels(labels)
     ax2.set_ylabel("Relative Throughput Parity (% of MPI_Allreduce)")
     ax2.set_xlabel("Tensor Buffer Size")
-    ax2.set_ylim(0, 115)
+    ax2.set_ylim(0, 132)
     ax2.set_title("B. MPI_Allreduce Parity Verification (>= 70-80% Target)")
-    ax2.legend(loc="lower right", fontsize=8.5)
+    ax2.legend(loc="upper right", fontsize=8.0, framealpha=0.95)
 
     stamp_figure_provenance(
         fig,
@@ -804,9 +807,11 @@ def generate_all_plots(results_dir: Path, output_dir: Path) -> List[Path]:
         plot_d1_pingpong(results_dir, output_dir),
         plot_d2_crossover(results_dir, output_dir),
         plot_d2_mpi_parity(results_dir, output_dir),
-        plot_d3_straggler(results_dir, output_dir),
-        plot_d4_innet(results_dir, output_dir),
     ]
+    if (results_dir / "d3_straggler_mitigation.csv").exists():
+        generated.append(plot_d3_straggler(results_dir, output_dir))
+    if (results_dir / "innet_bytes_per_node.csv").exists():
+        generated.append(plot_d4_innet(results_dir, output_dir))
     return generated
 
 

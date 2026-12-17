@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adder | 02 Benchmarks | Bare-Metal vs. GCE Cloud</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">P1</span>
+        <span>ADDER // RDMA ENGINE</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="quickstart.html"><span class="nav-num">-01</span> Quickstart</a>
+        <a href="index.html"><span class="nav-num">00</span> Overview</a>
+        <a href="architecture.html"><span class="nav-num">01</span> Architecture</a>
+        <a class="active" href="benchmarks.html"><span class="nav-num">02</span> Benchmarks</a>
+        <a href="diagnostics.html"><span class="nav-num">03</span> Diagnostics</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-head">
+      <div class="page-head-main">
+        <div class="eyebrow">02 // Empirical Benchmarks &amp; Microarchitectural Analysis</div>
+        <h1>Measured Performance</h1>
+        <p class="lead">
+          Evaluated over Linux Soft-RoCE (<code>rdma_rxe</code>, active MTU <code>1024 B</code>) across <strong>Bare-Metal</strong> (AMD A9-9425, Debian 12, Clang 17) and <strong>GCE Cloud</strong> (AMD EPYC 7B13 Zen 3, Ubuntu 24.04, Clang 18.1, commit <code>447a025</code>).
+        </p>
+      </div>
+      <div class="page-head-meta">
+        <div class="eyebrow">Testbeds</div>
+        <div><strong>Bare-Metal:</strong> AMD A9-9425 2C, Linux 6.1 (<code>HZ=250</code>)</div>
+        <div><strong>GCE Cloud:</strong> EPYC 7B13 4C/8T, 32 MiB L3, Linux 7.0 (<code>HZ=1000</code>)</div>
+      </div>
+    </section>
+
+    <!-- Neon-Style Matrix: Bare-Metal vs GCE Cloud -->
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Bare-Metal vs. GCE Cloud Matrix (Commit 447a025)</h2>
+        <span class="band-index">02.1 // MATRIX</span>
+      </div>
+      <div class="bench-matrix-wrap">
+        <table class="bench-matrix">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Benchmark</th>
+              <th style="text-align:right;">Metric</th>
+              <th class="col-num">Bare-Metal (A9-9425)</th>
+              <th class="col-num col-primary">GCE Cloud (EPYC 7B13)</th>
+              <th>Justification / Root Cause</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- D1 Ping-Pong -->
+            <tr>
+              <td class="cat-cell" rowspan="5">D1 Ping-Pong<br>(100k samples)</td>
+              <td class="name-cell">ib_send_lat 64B Baseline</td>
+              <td class="sub-cell">Typical / Min</td>
+              <td class="val-cell win-alt">3.110 &mu;s (2.95 min)</td>
+              <td class="val-cell">7.590 &mu;s (4.40 min)</td>
+              <td class="note-cell">+4.48 &mu;s cloud syscall &amp; SRSO/Retpoline mitigation cost.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">Adder RC 64B</td>
+              <td class="sub-cell">P50 / Parity</td>
+              <td class="val-cell win-alt">3.176 &mu;s (+2.12%)</td>
+              <td class="val-cell win-primary">7.460 &mu;s (&minus;1.71%)</td>
+              <td class="note-cell">Matches perftest on both hosts; ~0% C++23 wrapper tax.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">Adder RC Inline 64B</td>
+              <td class="sub-cell">P50 / vs. RC</td>
+              <td class="val-cell">3.438 &mu;s (+262 ns)</td>
+              <td class="val-cell win-primary">7.345 &mu;s (&minus;115 ns)</td>
+              <td class="note-cell">Zen 3&rsquo;s 32 MiB L3 absorbs Soft-RoCE&rsquo;s extra WQE copy.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">Adder RC 4096B (4&times; MTU)</td>
+              <td class="sub-cell">P50 / P90</td>
+              <td class="val-cell win-alt">10.833 &mu;s / 10.983 &mu;s</td>
+              <td class="val-cell">16.145 &mu;s / 20.335 &mu;s</td>
+              <td class="note-cell">4&times; 1024 B MTU packets pipelined cleanly.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">64B P99 Tail Quantization</td>
+              <td class="sub-cell">OS Tick Floor</td>
+              <td class="val-cell">3.972 ms (250 Hz)</td>
+              <td class="val-cell win-primary">0.995 ms (1000 Hz)</td>
+              <td class="note-cell">P99 maps directly to Linux CONFIG_HZ scheduler tick.</td>
+            </tr>
+
+            <!-- D2 Small / Latency-Bound -->
+            <tr class="group-start">
+              <td class="cat-cell" rowspan="4">D2 Latency<br>(N=4, cores 0..3)</td>
+              <td class="name-cell">1 KB AllReduce (Ring / Tree)</td>
+              <td class="sub-cell">P50 Latency</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">85.61 &mu;s / 40.75 &mu;s</td>
+              <td class="note-cell">140.1&times; Ring gain from pre-posted RECVs; Tree wins 4 vs. 6 hops.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">4 KB AllReduce (Ring / Tree)</td>
+              <td class="sub-cell">P50 Latency</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">94.60 &mu;s / 80.76 &mu;s</td>
+              <td class="note-cell">1024 B chunk fits 1 MTU packet; nearly tied with Tree.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">16 KB AllReduce (Ring / Tree)</td>
+              <td class="sub-cell">P50 Latency</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell">6.01 ms / 223.40 &mu;s</td>
+              <td class="note-cell">4-packet segmentation hits Linux ksoftirqd deferral on Ring.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">64 KB AllReduce (Ring / Tree)</td>
+              <td class="sub-cell">P50 Latency</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell">5.03 ms / 904.17 &mu;s</td>
+              <td class="note-cell">Tree remains latency-optimal below the 256 KB crossover.</td>
+            </tr>
+
+            <!-- D2 Large / Bandwidth-Bound -->
+            <tr class="group-start">
+              <td class="cat-cell" rowspan="4">D2 Bandwidth<br>(N=4, Crossover)</td>
+              <td class="name-cell">256 KB AllReduce (Crossover)</td>
+              <td class="sub-cell">Ring vs. Tree</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">1.49 ms vs. 3.43 ms (2.30&times;)</td>
+              <td class="note-cell">Hockney &alpha;&ndash;&beta; crossover: Ring overtakes Tree decisively.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">1 MB AllReduce</td>
+              <td class="sub-cell">Ring algbw / Tree</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">1.42 Gbps vs. 0.63 Gbps</td>
+              <td class="note-cell">Ring pipelines S/4 chunks; Tree saturates root/parent links.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">4 MB AllReduce</td>
+              <td class="sub-cell">Ring algbw / Tree</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">1.52 Gbps vs. 0.66 Gbps</td>
+              <td class="note-cell">Sustained 2.38&times; Ring advantage with AVX2 reduction.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">16 MB AllReduce</td>
+              <td class="sub-cell">Ring Bus BW / Tree</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">2.34 Gbps vs. 0.66 Gbps (2.37&times;)</td>
+              <td class="note-cell">89% of theoretical 2.67&times; Ring/Tree volume ratio.</td>
+            </tr>
+
+            <!-- Scaling & Profiling -->
+            <tr class="group-start">
+              <td class="cat-cell" rowspan="2">Scaling &amp; OS</td>
+              <td class="name-cell">N=8 SMT Aggregate Bus BW</td>
+              <td class="sub-cell">16 MB (8 vCPUs)</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">9.66 Gbps (vs. 9.36 Gbps N=4)</td>
+              <td class="note-cell">Total silicon throughput conserved across 4 physical Zen 3 cores.</td>
+            </tr>
+            <tr>
+              <td class="name-cell">perf stat Userspace Residency</td>
+              <td class="sub-cell">55&times;16 MB Ring</td>
+              <td class="val-cell">-</td>
+              <td class="val-cell win-primary">99.2% user (0.040 s sys)</td>
+              <td class="note-cell">Zero-allocation polling keeps kernel syscall overhead &lt;0.85%.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="caption">D2 <code>N=4</code> sweeps ran on GCE Cloud (4 physical Zen 3 cores) to avoid 2-core oversubscription on A9-9425. <code>algbw</code> = Algorithmic Bandwidth (<code>8&middot;S / t</code>); Ring <code>Bus BW</code> = <code>2(N&minus;1)/N &middot; algbw</code> (<code>1.5&times;</code> at <code>N=4</code>).</div>
+    </section>
+
+    <!-- Full-Width Auto-Sliding + Manual Carousel (Click Image to Enlarge) -->
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Telemetry Plots</h2>
+        <span class="band-index">02.2 // FIGURES</span>
+      </div>
+      <div id="bench-carousel" class="carousel">
+        <div class="carousel-bar">
+          <div class="carousel-title">Figure 1: D1 Ping-Pong Tail Profile</div>
+          <div class="carousel-controls">
+            <button type="button" class="carousel-btn" data-dir="prev">&larr;</button>
+            <button type="button" class="carousel-btn carousel-dot active">01</button>
+            <button type="button" class="carousel-btn carousel-dot">02</button>
+            <button type="button" class="carousel-btn carousel-dot">03</button>
+            <button type="button" class="carousel-btn" data-dir="next">&rarr;</button>
+          </div>
+        </div>
+        <div class="carousel-viewport">
+          <div class="carousel-slide active" data-title="Figure 1: D1 Ping-Pong Latency CDF &amp; Tail Profile">
+            <img class="figure-img" src="assets/d1_pingpong_latency_cdf.png" alt="D1 Ping-Pong Latency CDF and Tail Profile" />
+            <div class="caption">From <code>results_epyc_v2/plots/d1_pingpong_latency_cdf.png</code>.</div>
+          </div>
+          <div class="carousel-slide" data-title="Figure 2: D2 Ring vs. Binary Tree AllReduce Crossover (447a025)">
+            <img class="figure-img" src="assets/d2_ring_vs_tree_crossover.png" alt="D2 Ring vs Tree AllReduce Crossover Plot" />
+            <div class="caption">From <code>results_epyc_v2/plots/d2_ring_vs_tree_crossover.png</code> (<code>447a025</code>).</div>
+          </div>
+          <div class="carousel-slide" data-title="Figure 3: D2 Adder Ring vs. OpenMPI TCP Baseline">
+            <img class="figure-img" src="assets/d2_mpi_parity_bar.png" alt="D2 Adder Ring vs OpenMPI TCP Parity Bar Chart" />
+            <div class="caption">From <code>results_epyc_v2/plots/d2_mpi_parity_bar.png</code>. OpenMPI over Linux <code>lo</code> uses 64 KB frames (dropping &minus;39.5% at 16 MB on Zen 3&rsquo;s 32 MiB L3 spill), while Soft-RoCE fragments into 1024 B packets with CPU CRC32 ICRC.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band">
+      <div class="band-header">
+        <h2>Zen 3 AVX2 Codegen Verification</h2>
+        <span class="band-index">02.3 // DISASSEMBLY</span>
+      </div>
+      <div class="code-panel">
+        <div class="code-header">
+          <span>Clang 18.1 (-O3 -march=native -Rpass=loop-vectorize) &amp; objdump -d Proof</span>
+          <button class="copy-btn" data-copy="avx2-proof">Copy</button>
+        </div>
+        <pre id="avx2-proof"><code><span class="tok-comment"># Compiler remark (allreduce/ring.cc:232, 248):</span>
+<span class="tok-ok">vectorized loop</span> (vectorization width: <span class="tok-num">8</span>, interleaved count: <span class="tok-num">4</span>) <span class="tok-flag">[-Rpass=loop-vectorize]</span>
+
+<span class="tok-comment"># Emitted Zen 3 256-bit AVX2 instructions (epyc_avx2_objdump.txt):</span>
+  <span class="tok-num">840:</span> <span class="tok-op">vmovdqu</span> (<span class="tok-reg">%rcx</span>,<span class="tok-reg">%rdx</span>,<span class="tok-num">4</span>),<span class="tok-reg">%ymm0</span>        <span class="tok-comment"># 8x int32_t vector load</span>
+  <span class="tok-num">849:</span> <span class="tok-op">vpaddd</span>  (<span class="tok-reg">%rax</span>,<span class="tok-reg">%rdx</span>,<span class="tok-num">4</span>),<span class="tok-reg">%ymm0</span>,<span class="tok-reg">%ymm0</span>  <span class="tok-comment"># 8-wide int32 reduction</span>
+  <span class="tok-num">997:</span> <span class="tok-op">vaddps</span>  (<span class="tok-reg">%rax</span>,<span class="tok-reg">%r11</span>,<span class="tok-num">4</span>),<span class="tok-reg">%ymm0</span>,<span class="tok-reg">%ymm0</span>  <span class="tok-comment"># 4-way unrolled float reduction (%ymm0..%ymm3)</span>
+  <span class="tok-num">99d:</span> <span class="tok-op">vaddps</span>  <span class="tok-num">0x20</span>(<span class="tok-reg">%rax</span>,<span class="tok-reg">%r11</span>,<span class="tok-num">4</span>),<span class="tok-reg">%ymm1</span>,<span class="tok-reg">%ymm1</span></code></pre>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>ADDER // 02 BENCHMARKS</span>
+      <span><a href="diagnostics.html">Next: 03 / Diagnostics &rarr;</a></span>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,40 @@
+       0:	c5 fc 10 06          	vmovups (%rsi),%ymm0
+       8:	c5 fc 11 07          	vmovups %ymm0,(%rdi)
+      27:	c5 fc 29 4f 20       	vmovaps %ymm1,0x20(%rdi)
+      2c:	c5 fc 11 4f 30       	vmovups %ymm1,0x30(%rdi)
+     138:	c5 fc 10 05 00 00 00 	vmovups 0x0(%rip),%ymm0        # 140 <adder::allreduce::RingAllReduce::setup_mesh(adder::verbs::PeerLink*, adder::verbs::PeerLink*, adder::shared::FreeListMemoryPool*, adder::verbs::CompletionQueue*, adder::verbs::MemoryRegion*, adder::verbs::MemoryRegion*)+0x100>
+     140:	c5 fc 10 0d 00 00 00 	vmovups 0x0(%rip),%ymm1        # 148 <adder::allreduce::RingAllReduce::setup_mesh(adder::verbs::PeerLink*, adder::verbs::PeerLink*, adder::shared::FreeListMemoryPool*, adder::verbs::CompletionQueue*, adder::verbs::MemoryRegion*, adder::verbs::MemoryRegion*)+0x108>
+     15f:	c5 fc 11 40 1b       	vmovups %ymm0,0x1b(%rax)
+     164:	c5 fc 11 08          	vmovups %ymm1,(%rax)
+     178:	c5 fc 10 05 00 00 00 	vmovups 0x0(%rip),%ymm0        # 180 <adder::allreduce::RingAllReduce::setup_mesh(adder::verbs::PeerLink*, adder::verbs::PeerLink*, adder::shared::FreeListMemoryPool*, adder::verbs::CompletionQueue*, adder::verbs::MemoryRegion*, adder::verbs::MemoryRegion*)+0x140>
+     180:	c5 fc 10 0d 00 00 00 	vmovups 0x0(%rip),%ymm1        # 188 <adder::allreduce::RingAllReduce::setup_mesh(adder::verbs::PeerLink*, adder::verbs::PeerLink*, adder::shared::FreeListMemoryPool*, adder::verbs::CompletionQueue*, adder::verbs::MemoryRegion*, adder::verbs::MemoryRegion*)+0x148>
+     19f:	c5 fc 11 40 0b       	vmovups %ymm0,0xb(%rax)
+     1a4:	c5 fc 11 08          	vmovups %ymm1,(%rax)
+     233:	c5 fc 10 05 00 00 00 	vmovups 0x0(%rip),%ymm0        # 23b <adder::allreduce::RingAllReduce::execute(void*, unsigned long)+0x6b>
+     23b:	c5 fc 10 0d 00 00 00 	vmovups 0x0(%rip),%ymm1        # 243 <adder::allreduce::RingAllReduce::execute(void*, unsigned long)+0x73>
+     25a:	c5 fc 11 40 0f       	vmovups %ymm0,0xf(%rax)
+     25f:	c5 fc 11 08          	vmovups %ymm1,(%rax)
+     273:	c5 fc 10 05 00 00 00 	vmovups 0x0(%rip),%ymm0        # 27b <adder::allreduce::RingAllReduce::execute(void*, unsigned long)+0xab>
+     27b:	c5 fc 10 0d 00 00 00 	vmovups 0x0(%rip),%ymm1        # 283 <adder::allreduce::RingAllReduce::execute(void*, unsigned long)+0xb3>
+     29a:	c5 fc 11 40 0d       	vmovups %ymm0,0xd(%rax)
+     29f:	c5 fc 11 08          	vmovups %ymm1,(%rax)
+     5e7:	c5 fc 11 40 40       	vmovups %ymm0,0x40(%rax)
+     5ec:	c5 fc 11 40 20       	vmovups %ymm0,0x20(%rax)
+     5f1:	c5 fc 11 00          	vmovups %ymm0,(%rax)
+     6c0:	c5 fc 10 04 90       	vmovups (%rax,%rdx,4),%ymm0
+     6c9:	c5 fc 58 04 91       	vaddps (%rcx,%rdx,4),%ymm0,%ymm0
+     6ce:	c5 fc 11 04 90       	vmovups %ymm0,(%rax,%rdx,4)
+     840:	c5 fe 6f 04 91       	vmovdqu (%rcx,%rdx,4),%ymm0
+     849:	c5 fd fe 04 90       	vpaddd (%rax,%rdx,4),%ymm0,%ymm0
+     84e:	c5 fe 7f 04 90       	vmovdqu %ymm0,(%rax,%rdx,4)
+     97c:	c4 a1 7c 10 04 99    	vmovups (%rcx,%r11,4),%ymm0
+     982:	c4 a1 7c 10 4c 99 20 	vmovups 0x20(%rcx,%r11,4),%ymm1
+     989:	c4 a1 7c 10 54 99 40 	vmovups 0x40(%rcx,%r11,4),%ymm2
+     990:	c4 a1 7c 10 5c 99 60 	vmovups 0x60(%rcx,%r11,4),%ymm3
+     997:	c4 a1 7c 58 04 98    	vaddps (%rax,%r11,4),%ymm0,%ymm0
+     99d:	c4 a1 74 58 4c 98 20 	vaddps 0x20(%rax,%r11,4),%ymm1,%ymm1
+     9a4:	c4 a1 6c 58 54 98 40 	vaddps 0x40(%rax,%r11,4),%ymm2,%ymm2
+     9ab:	c4 a1 64 58 5c 98 60 	vaddps 0x60(%rax,%r11,4),%ymm3,%ymm3
+     9b2:	c4 a1 7c 11 04 98    	vmovups %ymm0,(%rax,%r11,4)
+     9b8:	c4 a1 7c 11 4c 98 20 	vmovups %ymm1,0x20(%rax,%r11,4)
+     9bf:	c4 a1 7c 11 54 98 40 	vmovups %ymm2,0x40(%rax,%r11,4)
