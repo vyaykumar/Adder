@@ -94,15 +94,18 @@ public:
     template <typename T>
     [[nodiscard]] std::span<T> as_span() noexcept {
         if (!mr_ or !mr_->addr) return {};
+        if (reinterpret_cast<uintptr_t>(mr_->addr) % alignof(T) != 0) return {};
+        if (mr_->length % sizeof(T) != 0) return {};
+
         return std::span<T>(static_cast<T*>(mr_->addr), mr_->length/sizeof(T));
     }
 
 
     template <typename T>
-    [[nodiscard]] std::span<T> as_span() const noexcept {
+    [[nodiscard]] std::span<const T> as_span() const noexcept {
         if (!mr_ or !mr_->addr) return {};
         if (reinterpret_cast<uintptr_t>(mr_->addr) % alignof(T) != 0) return {};
-        if (mr_->length % sizeof(T) != 0) return 0;
+        if (mr_->length % sizeof(T) != 0) return {};
 
         return std::span<const T>(static_cast<T*>(mr_->addr), mr_->length/sizeof(T));
     }

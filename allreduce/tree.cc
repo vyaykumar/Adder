@@ -93,8 +93,10 @@ namespace {
             const int N = cq->poll(4, wc);
             if (N < 0) return std::unexpected("[WaitCQ] CompletionQueue poll error\n");
 
-            for (int idx {}; idx < N; idx++)
+            for (int idx {}; idx < N; idx++) {
                 if (wc[idx].status != IBV_WC_SUCCESS) return std::unexpected("[WaitCQ] WC_Failure");
+                ++done;
+            }
 
             if (done < expected_completions) ADDER_CPU_PAUSE();
         }

@@ -59,7 +59,7 @@ namespace qp_state {
     int pkey_index = 0,
     unsigned access_flags = IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE | IBV_ACCESS_REMOTE_READ
 ) {
-    if (!qp) return std::unexpected("[StateTransistions::RC_to_INIT] QueuePair pointer is null");
+    if (!qp) return std::unexpected("[StateTransitions::RC_to_INIT] QueuePair pointer is null");
 
     struct ibv_qp_attr attr{};
     attr.qp_state = IBV_QPS_INIT;
@@ -72,7 +72,7 @@ namespace qp_state {
     if (ret != 0) {
         int err = ret > 0 ? ret : errno;
         return std::unexpected(
-            std::format("[StateTransistions::RC_to_INIT] Failed to transition QueuePair {} to INIT: {} ({})",
+            std::format("[StateTransitions::RC_to_INIT] Failed to transition QueuePair {} to INIT: {} ({})",
                 qp->qp_num, std::generic_category().message(err), err
             )
         );
@@ -89,7 +89,7 @@ namespace qp_state {
     enum ibv_mtu path_mtu = IBV_MTU_1024,
     uint8_t min_rnr_timer = 12
 ) {
-    if (!qp) return std::unexpected("[StateTransistions::RC_to_RTR] QueuePair pointer is null");
+    if (!qp) return std::unexpected("[StateTransitions::RC_to_RTR] QueuePair pointer is null");
 
     struct ibv_qp_attr attr{};
     attr.qp_state = IBV_QPS_RTR;
@@ -113,7 +113,7 @@ namespace qp_state {
     if (ret != 0) {
         int err = (ret > 0) ? ret : errno;
         return std::unexpected(
-            std::format("[StateTransistions::RC_to_RTR] Failed to transition QueuePair {} to RTR (remote QPN = {}): {} ({})",
+            std::format("[StateTransitions::RC_to_RTR] Failed to transition QueuePair {} to RTR (remote QPN = {}): {} ({})",
                 qp->qp_num, remote.qpn, std::generic_category().message(err), err
             )
         );
@@ -129,7 +129,7 @@ namespace qp_state {
     uint8_t retry_cnt = 7,
     uint8_t rnr_retry = 7
 ) {
-    if (!qp) return std::unexpected("[StateTransistions::RC_to_RTS] QueuePair pointer is null");
+    if (!qp) return std::unexpected("[StateTransitions::RC_to_RTS] QueuePair pointer is null");
 
     struct ibv_qp_attr attr{};
     attr.qp_state = IBV_QPS_RTS;

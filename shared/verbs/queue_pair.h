@@ -133,8 +133,6 @@ public:
     // Goal: Allow a QueuePair to transition RESET -> INIT -> RTR -> RTS in one
     // monadic pipeline using RemoteEndpoint (see state_transitions.h).
     // =========================================================================
-    // TODO: Implement connect_rc(const RemoteEndpoint& remote, uint32_t local_psn, ...)
-    // by chaining qp_state::transition_rc_to_init -> transition_rc_to_rtr -> transition_rc_to_rts.
 
 private:
     explicit QueuePair(struct ibv_qp* qp, uint32_t inline_bytes)
