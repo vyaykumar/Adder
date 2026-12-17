@@ -67,8 +67,11 @@ private:
     verbs::MemoryRegion* tensor_mr_{nullptr};
     verbs::MemoryRegion* staging_mr_{nullptr};
 
-    // Credit loop ring buffer to prevent RNR NAK drops
+    // Credit loop ring buffer and buffered CQ completion tracking
     shared::SpscRingBuffer<uint32_t, 64> credit_ring_;
+    bool step0_recv_posted_{false};
+    size_t buffered_sends_{0};
+    size_t buffered_recvs_{0};
 };
 
 } // namespace adder::allreduce

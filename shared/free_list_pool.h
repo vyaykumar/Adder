@@ -74,7 +74,9 @@ public:
         }
 
         if (base_ptr_ == nullptr) {
-            int ret = posix_memalign(reinterpret_cast<void**>(&base_ptr_), sysconf(_SC_PAGESIZE), total_size_);
+            const long raw_page = sysconf(_SC_PAGESIZE);
+            const size_t page_size = (raw_page > 0) ? static_cast<size_t>(raw_page) : 4096;
+            int ret = posix_memalign(reinterpret_cast<void**>(&base_ptr_), page_size, total_size_);
             if (ret != 0 || base_ptr_ == nullptr) {
                 return std::unexpected("posix_memalign failed with rc=" + std::to_string(ret));
             }

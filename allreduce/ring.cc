@@ -18,8 +18,8 @@ std::expected<void, std::string> RingAllReduce::setup_mesh(
     verbs::MemoryRegion* tensor_mr,
     verbs::MemoryRegion* staging_mr
 ) {
-    if (!qp_send_next || !qp_recv_prev) {
-        return std::unexpected("Null PeerLink pointer passed to setup_mesh");
+    if (!qp_send_next || !qp_recv_prev || !shared_cq || !tensor_mr || !staging_mr) {
+        return std::unexpected("[RingAllReduce::setup_mesh] Null parameters");
     }
     qp_next_ = qp_send_next;
     qp_prev_ = qp_recv_prev;
@@ -28,30 +28,31 @@ std::expected<void, std::string> RingAllReduce::setup_mesh(
     tensor_mr_ = tensor_mr;
     staging_mr_ = staging_mr;
 
-    // =========================================================================
-    // Step 1: Credit Ring & Receive Readiness Initialization
-    // Goal: Seed the lock-free SPSC credit_ring_ (or pre-post receive buffers on
-    // qp_prev_) so the upstream neighbor never sends into an empty receive queue
-    // (preventing hardware RNR NAK retry storms).
-    // =========================================================================
-    //
-    // Q: Why do we need credit flow control or pre-posted receives before sending?
-    // A: In two-sided SEND/RECV (or RDMA_WRITE_WITH_IMM), if a packet arrives at
-    //    qp_prev_ before an ibv_recv_wr is posted, the NIC responds with an RNR NAK
-    //    and stalls the pipeline for min_rnr_timer (~0.64ms+).
-    //
-    // TODO: Initialize credit loop: pre-post receive buffers on qp_prev_
-    // to ensure receiver is ready before sender posts first work request.
+    step0_recv_posted_ = false;
+    buffered_sends_ = 0;
+    buffered_recvs_ = 0;
 
-    if (!qp_send_next or !qp_recv_prev or !shared_cq or !tensor_mr or !staging_mr)
-        return std::unexpected("[RingAllReduce::setup_mesh] Null parameters\n");
-
-    qp_next_ = qp_send_next;
-    qp_prev_ = qp_recv_prev;
-    pool_ = memory_pool;
-    cq_ = shared_cq;
-    tensor_mr_ = tensor_mr;
-    staging_mr_ = staging_mr;
+    // Pre-post Iteration 0 / Step 0 RECV on qp_prev_ so an early upstream SEND
+    // never hits an empty Receive Queue (avoiding hardware/Soft-RoCE RNR NAKs).
+    const size_t init_chunk_bytes = config_.chunk_size;
+    if (init_chunk_bytes > 0 && staging_mr_->length() >= init_chunk_bytes) {
+        ibv_sge recv_sge{
+            .addr = reinterpret_cast<uint64_t>(staging_mr_->addr()),
+            .length = static_cast<uint32_t>(init_chunk_bytes),
+            .lkey = staging_mr_->lkey()
+        };
+        ibv_recv_wr recv_wr{
+            .wr_id = pack_WR_ID(StepID{0}, PeerLinkID{1}, WR_OP::RECV, SlotID{0}),
+            .next = nullptr,
+            .sg_list = &recv_sge,
+            .num_sge = 1
+        };
+        ibv_recv_wr* bad_recv_wr = nullptr;
+        if (qp_prev_->post_recv(&recv_wr, &bad_recv_wr) != 0) {
+            return std::unexpected("[RingAllReduce::setup_mesh] Initial step-0 post_recv failed");
+        }
+        step0_recv_posted_ = true;
+    }
 
     return {};
 }
@@ -77,23 +78,66 @@ std::expected<void, std::string> RingAllReduce::execute(
     auto* tensor_base = static_cast<std::byte*>(tensor_mr_->addr());
     auto* staging_base = static_cast<std::byte*>(staging_mr_->addr());
 
+    auto post_recv_buf = [&](void* addr, size_t bytes, uint32_t lkey, StepID step, SlotID slot)
+        -> std::expected<void, std::string> {
+        ibv_sge recv_sge{
+            .addr = reinterpret_cast<uint64_t>(addr),
+            .length = static_cast<uint32_t>(bytes),
+            .lkey = lkey
+        };
+        ibv_recv_wr recv_wr{
+            .wr_id = pack_WR_ID(step, PeerLinkID{1}, WR_OP::RECV, slot),
+            .next = nullptr,
+            .sg_list = &recv_sge,
+            .num_sge = 1
+        };
+        ibv_recv_wr* bad_recv_wr = nullptr;
+        if (qp_prev_->post_recv(&recv_wr, &bad_recv_wr) != 0) {
+            return std::unexpected("[RingAllReduce::execute] post_recv failed");
+        }
+        return {};
+    };
+
+    auto post_send_buf = [&](void* addr, size_t bytes, uint32_t lkey, StepID step, SlotID slot)
+        -> std::expected<void, std::string> {
+        ibv_sge send_sge{
+            .addr = reinterpret_cast<uint64_t>(addr),
+            .length = static_cast<uint32_t>(bytes),
+            .lkey = lkey
+        };
+        ibv_send_wr send_wr{};
+        send_wr.wr_id = pack_WR_ID(step, PeerLinkID{0}, WR_OP::SEND, slot);
+        send_wr.next = nullptr;
+        send_wr.sg_list = &send_sge;
+        send_wr.num_sge = 1;
+        send_wr.opcode = IBV_WR_SEND;
+        send_wr.send_flags = IBV_SEND_SIGNALED;
+        ibv_send_wr* bad_send_wr = nullptr;
+        if (qp_next_->post_send(&send_wr, &bad_send_wr) != 0) {
+            return std::unexpected("[RingAllReduce::execute] post_send failed");
+        }
+        return {};
+    };
+
+    // Track per-type completions via FIFO counts so a batched poll that captures
+    // an early pre-posted RECV from step k+1 never drops a completion.
     auto poll_step = [&]() -> std::expected<void, std::string> {
-        bool send_done = false;
-        bool recv_done = false;
-        struct ibv_wc wc[2]{};
-        while (!send_done || !recv_done) {
-            const int n = cq_->poll(2, wc);
+        struct ibv_wc wc[4]{};
+        while (buffered_sends_ == 0 || buffered_recvs_ == 0) {
+            const int n = cq_->poll(4, wc);
             if (n < 0) return std::unexpected("[RingAllReduce::execute] CQ poll error");
             for (int i = 0; i < n; ++i) {
-                if (wc[i].status != IBV_WC_SUCCESS)
+                if (wc[i].status != IBV_WC_SUCCESS) {
                     return std::unexpected("[RingAllReduce::execute] CQE failed");
-
+                }
                 const auto id = unpack_WR_ID(wc[i].wr_id);
-                if (id.op_type == WR_OP::SEND) send_done = true;
-                if (id.op_type == WR_OP::RECV) recv_done = true;
+                if (id.op_type == WR_OP::SEND) ++buffered_sends_;
+                if (id.op_type == WR_OP::RECV) ++buffered_recvs_;
             }
-            if (!send_done || !recv_done) ADDER_CPU_PAUSE();
+            if (buffered_sends_ == 0 || buffered_recvs_ == 0) ADDER_CPU_PAUSE();
         }
+        --buffered_sends_;
+        --buffered_recvs_;
         return {};
     };
 
@@ -103,36 +147,35 @@ std::expected<void, std::string> RingAllReduce::execute(
         const size_t recv_idx = (rank + N - ((k + 1) % N)) % N;
         const auto slot = static_cast<uint8_t>(k & 1);
 
-        ibv_sge recv_sge{
-            .addr = reinterpret_cast<uint64_t>(staging_base + slot * chunk_size),
-            .length = static_cast<uint32_t>(chunk_size),
-            .lkey = staging_mr_->lkey()
-        };
-         ibv_recv_wr recv_wr{
-            .wr_id = pack_WR_ID(StepID{k}, PeerLinkID{1}, WR_OP::RECV, SlotID{slot}),
-            .next = nullptr,
-            .sg_list = &recv_sge,
-            .num_sge = 1
-        };
-        ibv_recv_wr* bad_recv_wr = nullptr;
-        if (qp_prev_->post_recv(&recv_wr, &bad_recv_wr) != 0)
-            return std::unexpected("[RingAllReduce::execute] Phase 1 post_recv failed");
+        if (k == 0) {
+            if (!step0_recv_posted_) {
+                if (auto r = post_recv_buf(staging_base, chunk_size, staging_mr_->lkey(), StepID{0}, SlotID{0}); !r) {
+                    return r;
+                }
+            }
+            step0_recv_posted_ = false;
+        }
 
-        ibv_sge send_sge{
-            .addr = reinterpret_cast<uint64_t>(tensor_base + send_idx * chunk_size),
-            .length = static_cast<uint32_t>(chunk_size),
-            .lkey = tensor_mr_->lkey()
-        };
-        ibv_send_wr send_wr{};
-        send_wr.wr_id = pack_WR_ID(StepID{k}, PeerLinkID{0}, WR_OP::SEND, SlotID{slot});
-        send_wr.next = nullptr;
-        send_wr.sg_list = &send_sge;
-        send_wr.num_sge = 1;
-        send_wr.opcode = IBV_WR_SEND;
-        send_wr.send_flags = IBV_SEND_SIGNALED;
-        ibv_send_wr* bad_send_wr = nullptr;
-        if (qp_next_->post_send(&send_wr, &bad_send_wr) != 0)
-            return std::unexpected("[RingAllReduce::execute] Phase 1 post_send failed");
+        // Pre-post the NEXT step's RECV (into the alternate staging slot or Phase 2
+        // tensor slot) before sending step k, eliminating RNR NAKs across steps.
+        if (k + 1 < N - 1) {
+            const auto next_slot = static_cast<uint8_t>((k + 1) & 1);
+            if (auto r = post_recv_buf(staging_base + next_slot * chunk_size, chunk_size,
+                                       staging_mr_->lkey(), StepID{k + 1}, SlotID{next_slot}); !r) {
+                return r;
+            }
+        } else {
+            const size_t phase2_recv0_idx = rank % N;
+            if (auto r = post_recv_buf(tensor_base + phase2_recv0_idx * chunk_size, chunk_size,
+                                       tensor_mr_->lkey(), StepID{N}, SlotID{0}); !r) {
+                return r;
+            }
+        }
+
+        if (auto r = post_send_buf(tensor_base + send_idx * chunk_size, chunk_size,
+                                   tensor_mr_->lkey(), StepID{k}, SlotID{slot}); !r) {
+            return r;
+        }
 
         if (auto res = poll_step(); !res) return res;
 
@@ -147,39 +190,25 @@ std::expected<void, std::string> RingAllReduce::execute(
     // Phase 2: All-Gather (N - 1 steps)
     for (uint32_t k = 0; k < N - 1; ++k) {
         const size_t send_idx = (rank + N + 1 - (k % N)) % N;
-        const size_t recv_idx = (rank + N - (k % N)) % N;
 
-        ibv_sge recv_sge{
-            .addr = reinterpret_cast<uint64_t>(tensor_base + recv_idx * chunk_size),
-            .length = static_cast<uint32_t>(chunk_size),
-            .lkey = tensor_mr_->lkey()
-        };
-        ibv_recv_wr recv_wr{
-            .wr_id = pack_WR_ID(StepID{k}, PeerLinkID{1}, WR_OP::RECV, SlotID{0}),
-            .next = nullptr,
-            .sg_list = &recv_sge,
-            .num_sge = 1
-        };
-        ibv_recv_wr* bad_recv_wr = nullptr;
-        if (qp_prev_->post_recv(&recv_wr, &bad_recv_wr) != 0) {
-            return std::unexpected("[RingAllReduce::execute] Phase 2 post_recv failed");
+        // Pre-post the next Phase 2 RECV, or Iteration+1 Phase 1 Step 0 RECV on the final step.
+        if (k + 1 < N - 1) {
+            const size_t next_recv_idx = (rank + N - ((k + 1) % N)) % N;
+            if (auto r = post_recv_buf(tensor_base + next_recv_idx * chunk_size, chunk_size,
+                                       tensor_mr_->lkey(), StepID{N + k + 1}, SlotID{0}); !r) {
+                return r;
+            }
+        } else {
+            if (auto r = post_recv_buf(staging_base, chunk_size, staging_mr_->lkey(),
+                                       StepID{0}, SlotID{0}); !r) {
+                return r;
+            }
+            step0_recv_posted_ = true;
         }
 
-        ibv_sge send_sge{
-            .addr = reinterpret_cast<uint64_t>(tensor_base + send_idx * chunk_size),
-            .length = static_cast<uint32_t>(chunk_size),
-            .lkey = tensor_mr_->lkey()
-        };
-        ibv_send_wr send_wr{};
-        send_wr.wr_id = pack_WR_ID(StepID{k}, PeerLinkID{0}, WR_OP::SEND, SlotID{0});
-        send_wr.next = nullptr;
-        send_wr.sg_list = &send_sge;
-        send_wr.num_sge = 1;
-        send_wr.opcode = IBV_WR_SEND;
-        send_wr.send_flags = IBV_SEND_SIGNALED;
-        ibv_send_wr* bad_send_wr = nullptr;
-        if (qp_next_->post_send(&send_wr, &bad_send_wr) != 0) {
-            return std::unexpected("[RingAllReduce::execute] Phase 2 post_send failed");
+        if (auto r = post_send_buf(tensor_base + send_idx * chunk_size, chunk_size,
+                                   tensor_mr_->lkey(), StepID{N + k}, SlotID{0}); !r) {
+            return r;
         }
 
         if (auto res = poll_step(); !res) return res;

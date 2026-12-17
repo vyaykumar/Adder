@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <chrono>
+#include <algorithm>
 
 #include <allreduce/ring.h>
 #include <allreduce/tree.h>
@@ -100,13 +101,17 @@ int main(int argc, char* argv[]) {
 #endif
 
     BenchmarkConfig cfg;
+    bool rank_set_cli = false;
+    bool world_size_set_cli = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--rank" && i + 1 < argc) {
             cfg.rank = static_cast<uint32_t>(std::stoul(argv[++i]));
+            rank_set_cli = true;
         } else if (arg == "--world-size" && i + 1 < argc) {
             cfg.world_size = static_cast<uint32_t>(std::stoul(argv[++i]));
+            world_size_set_cli = true;
         } else if (arg == "--algorithm" && i + 1 < argc) {
             cfg.algorithm = argv[++i];
         } else if (arg == "--device" && i + 1 < argc) {
@@ -138,6 +143,21 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
+
+#ifdef HAVE_MPI
+    {
+        int mpi_rank = 0;
+        int mpi_size = 1;
+        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+        if (!rank_set_cli && mpi_size > 1) {
+            cfg.rank = static_cast<uint32_t>(mpi_rank);
+        }
+        if (!world_size_set_cli && mpi_size > 1) {
+            cfg.world_size = static_cast<uint32_t>(mpi_size);
+        }
+    }
+#endif
 
     if (cfg.pin_core >= 0) {
         adder::shared::CpuTopology::pin_current_thread(static_cast<uint32_t>(cfg.pin_core));
@@ -195,7 +215,6 @@ int main(int argc, char* argv[]) {
 
     auto gid_ex = context.query_gid(cfg.ib_port, cfg.g_index);
     if (!check(gid_ex)) return 1;
-    const auto gid = *gid_ex;
 
     auto protection_domain_ex = adder::verbs::ProtectionDomain::alloc(context);
     if (!check(protection_domain_ex)) return 1;
@@ -476,14 +495,19 @@ int main(int argc, char* argv[]) {
     // =========================================================================
 
     auto run_benchmark = [&](auto& engine) -> bool {
-        // WarmupLoops
-        for (size_t idx {}; idx < cfg.warmup; ++idx)
+        const auto init_val = static_cast<int32_t>(cfg.rank + 1);
+
+        // WarmupLoops (reset buffer before each round to avoid in-place signed overflow)
+        for (size_t idx {}; idx < cfg.warmup; ++idx) {
+            std::ranges::fill(buffer, init_val);
             if (!check(
                 engine.execute(buffer.data(), cfg.message_size)
             )) return false;
+        }
 
-        // TimedLoops
+        // TimedLoops (buffer refill happens outside [t0, t1])
         for (size_t iter = 0; iter < cfg.iterations; ++iter) {
+            std::ranges::fill(buffer, init_val);
             const uint64_t t0 = adder::shared::NanosecondClock::now_ns();
             if (!check(
                 engine.execute(buffer.data(), cfg.message_size)
@@ -494,7 +518,7 @@ int main(int argc, char* argv[]) {
         }
 
         if (cfg.check_correctness) {
-            std::ranges::fill(buffer, static_cast<int32_t>(cfg.rank + 1));
+            std::ranges::fill(buffer, init_val);
             if (!check(engine.execute(buffer.data(), cfg.message_size))) return false;
 
             for (size_t idx {}; idx < num_elements; ++idx)
@@ -563,7 +587,8 @@ int main(int argc, char* argv[]) {
                   << "---------------------------------------------------\n";
 
         if (!cfg.output_csv.empty()) {
-            auto prov = adder::shared::ProvenanceMetadata::capture("allreduce_" + cfg.algorithm);
+            const std::string pinned_str = (cfg.pin_core >= 0) ? std::to_string(cfg.pin_core) : "none";
+            auto prov = adder::shared::ProvenanceMetadata::capture("allreduce_" + cfg.algorithm, pinned_str);
             std::ofstream csv(cfg.output_csv, std::ios::app);
             csv << prov.to_csv_header_comment();
             csv << "algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples\n";
@@ -607,13 +632,32 @@ int main(int argc, char* argv[]) {
         double pct_of_mpi = (mpi_bw_gbps > 0.0) ? (bw_gbps / mpi_bw_gbps * 100.0) : 0.0;
 
         if (cfg.rank == 0) {
+            const double mpi_p50_ns = mpi_hist.percentile(50.0);
+            const double mpi_p99_ns = mpi_hist.percentile(99.0);
             std::cout << "\n---------------- MPI_Allreduce Baseline -----------\n"
                       << " Mean Latency: " << mpi_mean_ns / 1000.0 << " us\n"
-                      << " P50 Latency:  " << mpi_hist.percentile(50.0) / 1000.0 << " us\n"
-                      << " P99 Latency:  " << mpi_hist.percentile(99.0) / 1000.0 << " us\n"
+                      << " P50 Latency:  " << mpi_p50_ns / 1000.0 << " us\n"
+                      << " P99 Latency:  " << mpi_p99_ns / 1000.0 << " us\n"
                       << " Effective BW: " << mpi_bw_gbps << " Gbps\n"
                       << " Adder / MPI:  " << pct_of_mpi << " %\n"
                       << "---------------------------------------------------\n";
+
+            if (!cfg.output_csv.empty()) {
+                const std::string pinned_str = (cfg.pin_core >= 0) ? std::to_string(cfg.pin_core) : "none";
+                auto prov = adder::shared::ProvenanceMetadata::capture("allreduce_mpi", pinned_str);
+                prov.mpi_transport = "btl_tcp_self";
+                std::ofstream csv(cfg.output_csv, std::ios::app);
+                csv << prov.to_csv_header_comment();
+                csv << "algorithm,world_size,message_size,mean_latency_ns,p50_ns,p99_ns,bandwidth_gbps,samples\n";
+                csv << "mpi,"
+                    << cfg.world_size << ","
+                    << cfg.message_size << ","
+                    << mpi_mean_ns << ","
+                    << mpi_p50_ns << ","
+                    << mpi_p99_ns << ","
+                    << mpi_bw_gbps << ","
+                    << mpi_hist.count() << "\n";
+            }
         }
     }
 #endif
