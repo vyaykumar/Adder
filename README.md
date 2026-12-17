@@ -97,14 +97,15 @@ Adder/
 │   ├── latency_harness.h       # Nanosecond clock, HDR histograms, and CSV metadata headers
 │   ├── ring_buffer.h           # SPSC circular credit buffer with 64-byte cacheline isolation
 │   ├── free_list_pool.h        # Pre-registered RDMA memory pool (supports 2MB hugepages)
-│   └── guarded_memory_pool.h   # Per-chunk PROT_NONE guard pages for buffer overrun traps
+│   ├── guarded_memory_pool.h   # Per-chunk PROT_NONE guard pages for buffer overrun traps
+│   └── verbs/                  # C++23 RAII libibverbs wrappers (Context, PD, MR, CQ, QP, AH, PeerLink)
 │
 ├── pingpong/                   # Deliverable D1: Ping-Pong tool
 │   ├── pingpong.cc             # C++23 latency tool (RC & UD, 1-sided vs 2-sided)
 │   └── README.md               # Usage instructions and perftest comparison guide
 │
 ├── allreduce/                  # Deliverable D2: Collectives
-│   ├── verbs_qp.h/.cc          # RAII wrappers for PD, MR, CQ, and QP state transitions
+│   ├── wr_id.h                 # 64-bit strongly-typed wr_id pack/unpack for shared_cq
 │   ├── ring.h/.cc              # Ring all-reduce data path and credit loop
 │   ├── tree.h/.cc              # Binary tree all-reduce for crossover analysis
 │   ├── main.cc                 # Benchmark driver and correctness validator
