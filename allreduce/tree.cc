@@ -166,34 +166,43 @@ std::expected<void, std::string> TreeAllReduce::execute(
     MemorySlice right_slice{staging_base + len, len, staging_mr_->lkey()};
 
     // Phase 1: Reduce Up to Root (Rank 0)
+    size_t recv_count = 0;
     if (qp_left_) {
         if (auto r = post_recv_slice(qp_left_, left_slice, pack_WR_ID(StepID{0}, PeerLinkID{1}, WR_OP::RECV, SlotID{0})); !r) return r;
-        if (auto r = wait_cq(cq_, 1); !r) return r;
-        reduce_slice(tensor_slice, left_slice, is_float);
+        ++recv_count;
     }
     if (qp_right_) {
         if (auto r = post_recv_slice(qp_right_, right_slice, pack_WR_ID(StepID{0}, PeerLinkID{2}, WR_OP::RECV, SlotID{1})); !r) return r;
-        if (auto r = wait_cq(cq_, 1); !r) return r;
-        reduce_slice(tensor_slice, right_slice, is_float);
+        ++recv_count;
     }
+    if (recv_count > 0) {
+        if (auto r = wait_cq(cq_, recv_count); !r) return r;
+        if (qp_left_) reduce_slice(tensor_slice, left_slice, is_float);
+        if (qp_right_) reduce_slice(tensor_slice, right_slice, is_float);
+    }
+
     if (qp_parent_) {
+        // Pre-post Phase 2 RECV before Phase 1 SEND so parent's broadcast never hits RNR.
+        if (auto r = post_recv_slice(qp_parent_, tensor_slice, pack_WR_ID(StepID{1}, PeerLinkID{0}, WR_OP::RECV, SlotID{0})); !r) return r;
         if (auto r = post_send_slice(qp_parent_, tensor_slice, pack_WR_ID(StepID{0}, PeerLinkID{0}, WR_OP::SEND, SlotID{0})); !r) return r;
         if (auto r = wait_cq(cq_, 1); !r) return r;
     }
 
     // Phase 2: Broadcast Down to Leaves
-    if (qp_parent_) {
-        if (auto r = post_recv_slice(qp_parent_, tensor_slice, pack_WR_ID(StepID{1}, PeerLinkID{0}, WR_OP::RECV, SlotID{0})); !r) return r;
+    if (qp_parent_)
         if (auto r = wait_cq(cq_, 1); !r) return r;
-    }
+
+    size_t send_count = 0;
     if (qp_left_) {
         if (auto r = post_send_slice(qp_left_, tensor_slice, pack_WR_ID(StepID{1}, PeerLinkID{1}, WR_OP::SEND, SlotID{0})); !r) return r;
-        if (auto r = wait_cq(cq_, 1); !r) return r;
+        ++send_count;
     }
     if (qp_right_) {
         if (auto r = post_send_slice(qp_right_, tensor_slice, pack_WR_ID(StepID{1}, PeerLinkID{2}, WR_OP::SEND, SlotID{0})); !r) return r;
-        if (auto r = wait_cq(cq_, 1); !r) return r;
+        ++send_count;
     }
+    if (send_count > 0)
+        if (auto r = wait_cq(cq_, send_count); !r) return r;
 
     return {};
 }
