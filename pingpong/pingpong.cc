@@ -427,7 +427,7 @@ int main(int argc, char* argv[]) {
     // sends or RDMA writes, and spin-polling completions with nanosecond timing),
     // recording one-way latency samples into the histogram after a warmup period.
     // =========================================================================
-    // TODO: Step 8
+    // Step 8
 
     // The memory buffer everything hinges on.
     struct ibv_sge receive_scatter_gather_element {

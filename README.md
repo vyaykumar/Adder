@@ -4,7 +4,6 @@
 
 [![C++ Standard](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 [![C Standard](https://img.shields.io/badge/C-23-green.svg)](https://en.cppreference.com/w/c/23)
-[![eBPF Target](https://img.shields.io/badge/eBPF-XDP-purple.svg)](https://ebpf.io/)
 [![Transport](https://img.shields.io/badge/Transport-Soft--RoCE%20%7C%20RoCEv2%20%7C%20InfiniBand-orange.svg)]()
 [![Status](https://img.shields.io/badge/Status-v1.0%20Complete%20(D1%20%2B%20D2)-brightgreen.svg)]()
 
@@ -88,9 +87,8 @@ Adder is organized into four sequential deliverables, each governed by quantitat
 
 ```text
 Adder/
-├── CMakeLists.txt              # Unified build configuration (C++23, C23, eBPF target)
-├── README.md                   # Project roadmap, deliverables, and performance goals
-├── METHODOLOGY.md              # Experimental protocol, core isolation, and provenance
+├── CMakeLists.txt              # Unified build configuration (C++23, C23)
+├── README.md                   # Project overview, deliverables, and verified v1.0 benchmarks
 │
 ├── shared/                     # Zero-overhead low-latency primitives
 │   ├── adder.h                 # Master umbrella header
@@ -134,9 +132,8 @@ Adder/
     ├── manual/                 # In-depth RDMA, verbs, & latency theory handbooks
     ├── git_commands.md         # CLI Git command reference & cheat sheet
     ├── hardware_config.md      # Multi-machine testbed documentation
-    ├── gap_analysis.md         # Hypothesis -> Test -> Conclusion logs
-    ├── straggler_analysis.md   # Tail-latency evaluation records
-    └── innet_agg_analysis.md   # Verifier logs and fixed-point precision notes
+    └── analyses/
+        └── gap_analysis.md     # Hypothesis -> Test -> Conclusion logs
 ```
 
 ---
@@ -193,7 +190,7 @@ To achieve deterministic microsecond-scale measurements, all timed paths strictl
 sudo apt update && sudo apt install -y \
     build-essential cmake ninja-build \
     gcc-14 g++-14 clang llvm \
-    libibverbs-dev librdmacm-dev libbpf-dev bpftool perftest \
+    libibverbs-dev librdmacm-dev perftest \
     libopenmpi-dev openmpi-bin
 ```
 

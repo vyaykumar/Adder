@@ -12,7 +12,7 @@ namespace {
 // reads like plain English.
 // =============================================================================
 
-// TODO [Primitive 0]: Define `struct MemorySlice`
+// [Primitive 0]: Define `struct MemorySlice`
 //   Fields:
 //     - std::byte* ptr{nullptr};
 //     - size_t bytes{0};
@@ -23,7 +23,7 @@ namespace {
         uint32_t lkey {0};
     };
 
-// TODO [Primitive 1]: `post_recv_slice(adder::verbs::PeerLink* peer, MemorySlice dst, uint64_t wr_id)`
+// [Primitive 1]: `post_recv_slice(adder::verbs::PeerLink* peer, MemorySlice dst, uint64_t wr_id)`
 //   Returns: std::expected<void, std::string>
 //   Steps:
 //     1. Build `ibv_sge` from (dst.ptr, dst.bytes, dst.lkey).
@@ -49,7 +49,7 @@ namespace {
         return {};
     }
 
-// TODO [Primitive 2]: `post_send_slice(adder::verbs::PeerLink* peer, MemorySlice src, uint64_t wr_id)`
+// [Primitive 2]: `post_send_slice(adder::verbs::PeerLink* peer, MemorySlice src, uint64_t wr_id)`
 //   Returns: std::expected<void, std::string>
 //   Steps:
 //     1. Build `ibv_sge` from (src.ptr, src.bytes, src.lkey).
@@ -78,7 +78,7 @@ namespace {
         return {};
     }
 
-// TODO [Primitive 3]: `wait_cq(adder::verbs::CompletionQueue* cq, size_t expected_completions)`
+// [Primitive 3]: `wait_cq(adder::verbs::CompletionQueue* cq, size_t expected_completions)`
 //   Returns: std::expected<void, std::string>
 //   Steps:
 //     1. Loop `while (done < expected_completions)` polling `cq->poll(4, wc)`.
@@ -104,7 +104,7 @@ namespace {
         return {};
     }
 
-// TODO [Primitive 4]: `reduce_slice(MemorySlice dst, MemorySlice src, bool is_float)`
+// [Primitive 4]: `reduce_slice(MemorySlice dst, MemorySlice src, bool is_float)`
 //   Returns: void (noexcept)
 //   Steps:
 //     1. Compute `count = dst.bytes / (is_float ? sizeof(float) : sizeof(int32_t))`.

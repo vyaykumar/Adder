@@ -32,7 +32,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 MODE="local-loopback"
-SUITE="all"
+SUITE="d2"
 BUILD_DIR="${REPO_ROOT}/build"
 RESULTS_DIR="${REPO_ROOT}/results"
 RDMA_DEV="rxe0"
@@ -300,6 +300,10 @@ run_d2_sweep() {
 # =============================================================================
 run_d3_sweep() {
     local bin="${BUILD_DIR}/straggler_bench"
+    if [[ ! -x "${bin}" ]]; then
+        echo "[INFO] Skipping D3 sweep (${bin} not built in v1.0)."
+        return 0
+    fi
     local d3_csv="${RESULTS_DIR}/d3_straggler_mitigation.csv"
     local delays=(200 500 1000 2000)
 
@@ -349,6 +353,10 @@ run_d3_sweep() {
 # =============================================================================
 run_d4_sweep() {
     local bin="${BUILD_DIR}/sock_ring_bench"
+    if [[ ! -x "${bin}" ]]; then
+        echo "[INFO] Skipping D4 sweep (${bin} not built in v1.0)."
+        return 0
+    fi
     local d4_csv="${RESULTS_DIR}/innet_bytes_per_node.csv"
 
     echo "========================================================================="
