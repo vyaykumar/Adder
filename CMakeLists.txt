@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(Adder
     VERSION 1.0.0
-    DESCRIPTION "High-performance RDMA communication library: Ping-Pong, Ring All-Reduce, Straggler Mitigation, and In-Network Aggregation"
+    DESCRIPTION "High-performance RDMA communication library: Ping-Pong and Ring/Tree All-Reduce"
     LANGUAGES C CXX
 )
 
@@ -59,12 +59,6 @@ else()
     message(WARNING "MPI not found. MPI baseline comparisons in allreduce will be skipped.")
 endif()
 
-# Optional libbpf and clang for eBPF target (D4)
-find_library(LIBBPF_LIB NAMES bpf)
-find_path(LIBBPF_INCLUDE_DIR NAMES bpf/libbpf.h bpf/bpf.h)
-find_program(CLANG_BPF_COMPILER NAMES clang)
-find_program(BPFTOOL NAMES bpftool)
-
 # -----------------------------------------------------------------------------
 # Include Directories & Aliasing
 # -----------------------------------------------------------------------------
@@ -79,7 +73,7 @@ set(ADDER_ALIAS_DIR "${CMAKE_CURRENT_BINARY_DIR}/include_alias/adder")
 file(MAKE_DIRECTORY "${ADDER_ALIAS_DIR}")
 
 # Create symlinks or directory mappings for clean <adder/...> include directives
-foreach(subfolder shared pingpong allreduce straggler innet_agg)
+foreach(subfolder shared pingpong allreduce)
     file(CREATE_LINK
         "${CMAKE_CURRENT_SOURCE_DIR}/${subfolder}"
         "${ADDER_ALIAS_DIR}/${subfolder}"
@@ -145,92 +139,9 @@ if(MPI_FOUND)
 endif()
 
 # -----------------------------------------------------------------------------
-# D3: Straggler-Aware Chunk Scheduling
-# -----------------------------------------------------------------------------
-add_library(adder_straggler_lib STATIC
-    straggler/detector.cc
-    straggler/scheduler.cc
-    straggler/injection.cc
-)
-target_link_libraries(adder_straggler_lib PUBLIC adder_allreduce_lib)
-
-add_executable(straggler_bench
-    straggler/main.cc
-)
-target_link_libraries(straggler_bench PRIVATE adder_straggler_lib)
-
-# -----------------------------------------------------------------------------
-# D4: In-Network Aggregation Emulation (Stretch Goal)
-# -----------------------------------------------------------------------------
-# Socket-based ring baseline for fair comparison
-add_executable(sock_ring_bench
-    innet_agg/sock_ring.cc
-    innet_agg/agg_test.cc
-)
-target_link_libraries(sock_ring_bench PRIVATE adder_shared)
-
-# C23 Fallback Aggregator
-add_executable(agg_userspace
-    innet_agg/agg_userspace.c
-)
-set_target_properties(agg_userspace PROPERTIES
-    C_STANDARD 23
-    C_STANDARD_REQUIRED ON
-)
-target_link_libraries(agg_userspace PRIVATE Threads::Threads)
-
-# eBPF / XDP Target Compilation
-if(CLANG_BPF_COMPILER AND LIBBPF_LIB AND LIBBPF_INCLUDE_DIR)
-    message(STATUS "Clang BPF compiler and libbpf found. Enabling eBPF XDP target.")
-
-    # Priority 1.4: Multiarch architecture headers detection for eBPF target
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-        set(HOST_ARCH "x86_64")
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-        set(HOST_ARCH "aarch64")
-    else()
-        set(HOST_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
-    endif()
-
-    set(BPF_EXTRA_INCLUDES "")
-    if(EXISTS "/usr/include/${HOST_ARCH}-linux-gnu")
-        set(BPF_EXTRA_INCLUDES "-I/usr/include/${HOST_ARCH}-linux-gnu")
-    endif()
-
-    set(BPF_C_SRC "${CMAKE_CURRENT_SOURCE_DIR}/innet_agg/xdp_agg.bpf.c")
-    set(BPF_OBJ "${CMAKE_CURRENT_BINARY_DIR}/xdp_agg.bpf.o")
-
-    add_custom_command(
-        OUTPUT ${BPF_OBJ}
-        COMMAND ${CLANG_BPF_COMPILER} -target bpf -O2 -std=gnu11 -g
-                -I${LIBBPF_INCLUDE_DIR}
-                -I${CMAKE_CURRENT_SOURCE_DIR}
-                ${BPF_EXTRA_INCLUDES}
-                -c ${BPF_C_SRC} -o ${BPF_OBJ}
-        DEPENDS ${BPF_C_SRC}
-        COMMENT "Compiling eBPF program: ${BPF_C_SRC} -> ${BPF_OBJ} (with arch ${HOST_ARCH})"
-    )
-
-    add_custom_target(ebpf_prog ALL DEPENDS ${BPF_OBJ})
-
-    add_executable(agg_control
-        innet_agg/agg_control.c
-    )
-    set_target_properties(agg_control PROPERTIES
-        C_STANDARD 23
-        C_STANDARD_REQUIRED ON
-    )
-    target_include_directories(agg_control PRIVATE ${LIBBPF_INCLUDE_DIR})
-    target_link_libraries(agg_control PRIVATE ${LIBBPF_LIB} Threads::Threads)
-    add_dependencies(agg_control ebpf_prog)
-else()
-    message(WARNING "Clang BPF compiler or libbpf not found. Skipping xdp_agg.bpf.o and agg_control (userspace fallback remains available).")
-endif()
-
-# -----------------------------------------------------------------------------
 # Target Summary
 # -----------------------------------------------------------------------------
 message(STATUS "Adder RDMA Configuration Complete.")
 message(STATUS "  - C++ Standard: C++23")
 message(STATUS "  - C Standard:   C23")
-message(STATUS "  - Targets:      pingpong, allreduce_bench, straggler_bench, sock_ring_bench, agg_userspace")
+message(STATUS "  - Targets:      pingpong, allreduce_bench")
