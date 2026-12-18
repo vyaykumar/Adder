@@ -209,9 +209,6 @@ cmake --build build -j$(nproc)
 Available executables upon compilation:
 * `build/pingpong` — Deliverable D1 latency tool.
 * `build/allreduce_bench` — Deliverable D2 collective benchmark.
-* `build/straggler_bench` — Deliverable D3 straggler mitigation harness.
-* `build/sock_ring_bench` — Deliverable D4 socket ring baseline.
-* `build/agg_userspace` — Deliverable D4 C23 fallback aggregator.
 
 ---
 
@@ -219,11 +216,11 @@ Available executables upon compilation:
 
 - [x] **Phase 0: Architecture & Scaffolding** — Complete project structure, unified CMake build system, and hardware-agnostic shared primitives.
 - [x] **Phase 0.5: Systems & Protocol Hardening** — Fixed TCP stream fragmentation, UD GRH padding, verbs destruction sequencing, and L2 cache cluster discovery.
-- [ ] **Phase 1: Environment Baseline** — Verify `rxe0` Port Active status; record `ib_send_lat` and `ib_send_bw` baseline numbers.
-- [ ] **Phase 2: D1 Ping-Pong Completion** — Implement verbs state machine (INIT $\to$ RTR $\to$ RTS); generate latency curves across RC and UD.
-- [ ] **Phase 3: D2 Ring All-Reduce Core** — Implement scatter-reduce and all-gather steps; verify integer bit-exact sum.
-- [ ] **Phase 4: D2 Collective Scaling** — Benchmark $N=2$ and $N=4$ nodes; report Ring vs. Tree crossover size; compare against `MPI_Allreduce`.
-- [ ] **Phase 5: D3 Straggler Mitigation** — Validate online EMA detection ($\le 2$ rounds) and verify P99 tail latency improvement under injected delay.
-- [ ] **Phase 6: Methodology & Gap Analysis** — Complete hypothesis-versus-result entries in `docs/gap_analysis.md`.
-- [ ] **Phase 7: Cloud Cross-Host Runs** — Execute cross-node benchmarks on Azure instances; publish multi-node results.
-- [ ] **Phase 8: D4 In-Network Aggregation** (Stretch) — Evaluate eBPF/XDP gradient reduction against socket ring baseline.
+- [x] **Phase 1: Environment Baseline** — Verify `rxe0` Port Active status; record `ib_send_lat` and `ib_send_bw` baseline numbers.
+- [x] **Phase 2: D1 Ping-Pong Completion** — Implement verbs state machine (INIT $\to$ RTR $\to$ RTS); generate latency curves across RC (bare-metal A9-9425 & cloud EPYC 7B13).
+- [x] **Phase 3: D2 Ring All-Reduce Core** — Implement scatter-reduce and all-gather steps; verify integer bit-exact sum.
+- [x] **Phase 4: D2 Collective Scaling** — Benchmark $N=4$ and $N=8$ nodes; report Ring vs. Tree crossover size (`64 KB < S* <= 256 KB`); compare against `MPI_Allreduce`.
+- [ ] ~~**Phase 5: D3 Straggler Mitigation**~~ *(Sunset / Shifted conceptually to Parallax)* — Validate online EMA detection ($\le 2$ rounds) and verify P99 tail latency improvement under injected delay.
+- [x] **Phase 6: Methodology & Gap Analysis** — Complete hypothesis-versus-result entries in `docs/analyses/gap_analysis.md`.
+- [x] **Phase 7: Cloud Runs** — Execute `N=4` & `N=8` benchmarks on GCP `c2d-standard-8` (`AMD EPYC 7B13`); publish results in `results_epyc_v2/`.
+- [ ] ~~**Phase 8: D4 In-Network Aggregation**~~ *(Sunset / Stretch Goal)* — Evaluate eBPF/XDP gradient reduction against socket ring baseline.
